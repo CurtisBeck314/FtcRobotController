@@ -7,7 +7,7 @@ import com.qualcomm.robotcore.hardware.ServoController;
 public final class FakeSpinningServo implements CRServo, com.qualcomm.robotcore.hardware.PwmControl, World.Thing {
     public final String name; private final FakeHub hub;
     /** NaN while it's limp, so a hand can push it around. */ public double power = Double.NaN;
-    private double known = Double.NaN, knownAt = -1;
+    private double known = Double.NaN, knownAt = -1; /** Programmed to go to one spot, like the Trigger. */ public boolean oneSpot; /** It gets the signal but doesn't turn. */ public boolean dead;
     private Direction direction = Direction.FORWARD;
 
     public FakeSpinningServo(FakeHub hub, String name) { this.hub = hub; this.name = name; hub.world.things.add(this); }

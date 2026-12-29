@@ -14,6 +14,7 @@ public final class FakeHub {
     public final World world;
     public final List<FakeMotor> motors = new ArrayList<>();
     public String caching = "OFF";
+    /** Volts on the analog sockets. */ public final double[] analog = new double[4]; public boolean isControlHub;
     public int bulkReads = 0, commands = 0;
     private boolean fresh = false;
     private final Map<FakeMotor, double[]> cache = new HashMap<>();

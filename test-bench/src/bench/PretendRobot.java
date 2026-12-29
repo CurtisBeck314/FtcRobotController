@@ -25,7 +25,7 @@ public final class PretendRobot implements World.Thing {
     public boolean transferStalls = true; private double atTrigger = Double.NaN;
     public final FakeMotor lf, lb, rf, rb, intake, transfer, shooter, helper, turret;
     /** The gate in front of the wheel, and the two servos that turn the turret on the real robot. */
-    public final FakeServo trigger; public final FakeSpinningServo[] spinners = new FakeSpinningServo[2];
+    public final FakeServo trigger; public final FakeSpinningServo[] spinners = new FakeSpinningServo[2]; public final FakeTurretGears gears;
     public final FakeMotor.Spin wheel, turretSpin, intakeSpin, transferSpin;
     private final Random random;
 
@@ -73,7 +73,7 @@ public final class PretendRobot implements World.Thing {
         helper = new FakeMotor(hs, "RightShooter", bare, wheel, 1); helper.drivesLoad = false;
         shooter = new FakeMotor(hs, "LeftShooter", bare, wheel, 1); shooter.partner = helper;
         trigger = new FakeServo(hs, "Trigger", 0.5);          // somebody left it open, so the code really has to close it
-        for (int i = 0; i < 2; i++) spinners[i] = new FakeSpinningServo(hs, "Turret" + (i + 1));
+        for (int i = 0; i < 2; i++) spinners[i] = new FakeSpinningServo(hs, "Turret" + (i + 1)); gears = new FakeTurretGears(hub, spinners); hub.isControlHub = true;
         // turret: 2150 ticks per turn means a 13.7 gearbox (384.5 ticks) and 5.6 to 1 on the ring
         turretSpin = new FakeMotor.Spin(0.03 / (5.6 * 5.6), 0.06, 0.004); turret = new FakeMotor(hs, "turret", drive, turretSpin, 1);
         pinpoint = new GoBildaPinpointDriver(hub, chassis);
@@ -93,6 +93,12 @@ public final class PretendRobot implements World.Thing {
         world.things.add(this);
     }
 
+    /** The wheel of the real robot, from "2 Shooter Tuner" on Dec 29 at 2:10 PM. It's three times lighter than our first guess, and it rubs more. */
+    public void realWheel() {
+        wheel.inertia = 1.70e-4; wheel.rubNm = 0.0249; wheel.dragNmPerRadS = 6e-5; helper.spec = shooter.spec = new MotorSpec(5293, 0.1442, 9.2, 0.25, 28);
+        org.firstinspires.ftc.teamcode.Settings.Shooter.KS = 1.0354; org.firstinspires.ftc.teamcode.Settings.Shooter.KV = 0.0024671; org.firstinspires.ftc.teamcode.Settings.Shooter.KA = 7.4233e-4;
+        org.firstinspires.ftc.teamcode.Settings.Shooter.KP = 0.012372; org.firstinspires.ftc.teamcode.Settings.Shooter.COAST = 2261.2;
+    }
     double turretPushOk = 0;
     public double turretAngle() { return turretSpin.a / turretGear; }
     public double wheelRpm() { return wheel.w * 60 / (2 * Math.PI); }

@@ -407,15 +407,34 @@ public final class Broken {
             reset(); p = new PretendRobot(50); m = new Match(p); p.place(-12.75, -45, 90); p.onBoard = 4; m.init(new MotorCheck(), 0.5, null); m.start(); run(0.5, null); for (int i = 0; i < 12 && !says("> Transfer"); i++) press(b -> m.pad1.dpad_down = b);
             p.trigger.setPosition(1); run(0.5, null); m.pad1.a = true; run(2, null); boolean off = p.transfer.getPower() == 0; m.pad1.a = false; run(0.3, null); check("1 Motor Check turns off a stuck transfer", off && says("STUCK"), ""); m.stop();
         });
-        scenes.put("Turret Servo Check", () -> {
-            reset(); p = new PretendRobot(49); m = new Match(p); p.place(-12.75, -45, 90); boolean[] fight = {false}; double[] on = {0, 0}; bench.FakeSpinningServo one = p.spinners[0], two = p.spinners[1];
-            java.util.function.DoubleConsumer look = t -> { if (one.isPwmEnabled() && two.isPwmEnabled()) fight[0] = true; if (one.isTurning()) on[0] += 1; if (two.isTurning()) on[1] += 1; };
-            m.init(new TurretServoCheck(), 0.5, null); boolean quiet = !one.isPwmEnabled() && !two.isPwmEnabled(); m.start(); run(0.5, look::accept); check("Turret Servo Check: nothing gets a signal by itself", quiet && on[0] == 0 && on[1] == 0, "");
-            double t0 = m.time(); double[] last = {0}; m.pad1.a = true; run(2, t -> { look.accept(t); if (one.isTurning()) last[0] = m.time() - t0; }); m.pad1.a = false; run(0.2, look::accept); check("...a held A only nudges Turret1", last[0] > 0.05 && last[0] < 0.2 && on[1] == 0 && !one.isPwmEnabled(), f("stopped after %.2f s", last[0]));
-            press(b -> m.pad1.left_bumper = b); for (int i = 0; i < 2; i++) { press(b -> m.pad1.dpad_right = b); } on[0] = on[1] = 0; press(b -> m.pad1.a = b); check("...BOTH stays off until we know both ways", on[0] == 0 && on[1] == 0 && !one.isPwmEnabled() && !two.isPwmEnabled(), "");
-            press(b -> m.pad1.dpad_left = b); press(b -> m.pad1.a = b); press(b -> m.pad1.right_bumper = b); boolean knows = m.says("Turret1   A goes LEFT") && m.says("Turret2   A goes RIGHT") && m.says("opposite"); m.pad1.y = true; run(0.2, look::accept); press(b -> m.pad1.dpad_up = b); press(b -> m.pad1.dpad_up = b); double still = two.power; m.pad1.y = false; run(0.2, look::accept);
-            check("...Y holds it at its middle, and D-pad up moves that", knows && Math.abs(still - 0.02) < 1e-6 && !two.isPwmEnabled() && !fight[0], f("%.2f", still));
-            press(b -> m.pad1.dpad_right = b); double[] both = {0, 0}; m.pad1.a = true; run(0.05, t -> { both[0] = one.power; both[1] = two.power; }); m.pad1.a = false; run(0.2, null); check("...BOTH turns each one its own way", Math.abs(both[0] - 0.2) < 1e-6 && Math.abs(both[1] + 0.18) < 1e-6 && !one.isPwmEnabled() && !two.isPwmEnabled(), f("%.2f and %.2f", both[0], both[1])); m.stop();
+        // What a person does: turn it by hand, then follow NEXT. s1 and s2 say what's wrong with each servo: "" is fine, "spot" goes to one spot, "dead" doesn't turn, "back" turns the other way
+        for (String what : new String[]{"fine", "spot", "spot near", "one dead", "stiff", "second fights", "no wires", "one wire", "by hand later"}) scenes.put("Turret Servo Check, " + what, () -> {
+            reset(); p = new PretendRobot(49); m = new Match(p); p.place(-12.75, -45, 90); bench.FakeSpinningServo one = p.spinners[0], two = p.spinners[1]; bench.FakeTurretGears g = p.gears; String n = "Turret Servo Check, " + what + ": ";
+            if (what.startsWith("spot")) { one.oneSpot = two.oneSpot = true; g.spot = what.endsWith("near") ? 0 : 90; } if (what.equals("one dead")) one.dead = true; if (what.equals("stiff")) g.sticky = 0.33;
+            if (what.equals("second fights")) two.setDirection(com.qualcomm.robotcore.hardware.DcMotorSimple.Direction.REVERSE); if (what.equals("no wires")) g.wires = false; if (what.equals("one wire")) g.secondWire = false;
+            boolean later = what.equals("by hand later"), blind = what.equals("no wires"), spot = what.startsWith("spot"); int[] on = {0, 0};
+            Runnable hand = () -> { g.hand = -180; run(1, null); g.hand = 0; run(0.3, null); g.hand = 180; run(1, null); g.hand = 0; run(0.6, null); };
+            m.init(new TurretServoCheck(), 0.5, null); check(n + "nothing gets a signal in INIT", !one.isPwmEnabled() && !two.isPwmEnabled(), "");
+            if (!later) for (int leg = 0; leg < 4; leg++) { g.hand = leg == 0 ? -180 : leg == 2 ? 180 : 0; for (int i = 0; i < 100; i++) m.initStep(); }
+            m.start(); run(0.3, t -> { if (one.isPwmEnabled() || two.isPwmEnabled()) on[0]++; }); check(n + "nothing gets a signal by itself", on[0] == 0, "");
+            if (later) { check(n + "asks for the turn by hand", m.says("NEXT: turn the turret a quarter turn"), ""); hand.run(); }
+            check(n + (blind ? "sees that there's no wire" : "knows where the turret is"), blind ? m.says("No position wire has moved") : m.says("The turret is") && m.says("Control Hub analog 0") && m.says("the only one") == what.equals("one wire"), String.join(" / ", m.screen));
+            double before = g.turret(); double[] far = {0}; m.pad1.a = true; run(8, t -> { if (two.isPwmEnabled()) on[1]++; far[0] = Math.max(far[0], Math.abs(g.turret() - before)); }); m.pad1.a = false; run(0.3, null);
+            check(n + "the test stops by itself, never goes far, and the other servo stays limp", !one.isPwmEnabled() && on[1] == 0 && (blind ? far[0] > 3 && far[0] < 25 : what.equals("one dead") ? far[0] < 0.1 && m.says("did NOT move") : far[0] > 3 && far[0] < 50), f("at most %.0f degrees, ", far[0]) + String.join(" / ", m.screen));
+            if (!blind) check(n + "it knows if the servo spins", what.equals("one dead") || m.says("GOES TO ONE SPOT") == spot && m.says("SPINS") != spot, String.join(" / ", m.screen));
+            else { m.pad1.a = true; run(0.5, null); m.pad1.a = false; run(0.1, null); check(n + "without a wire every push is a bit harder", m.says("That was 0.20 power"), String.join(" / ", m.screen)); press(b -> m.pad1.right_bumper = b); check(n + "the bumper says which way", m.says("Turret1: moves at 0.20, A goes RIGHT"), String.join(" / ", m.screen)); }
+            press(b -> m.pad1.dpad_right = b); m.pad1.a = true; run(8, null); m.pad1.a = false; run(0.3, null); if (!blind) check(n + "the same for the second servo", spot ? m.says("Turret2: moves") && !m.says("SPINS") : m.says("Turret2: moves") && m.says("SPINS"), String.join(" / ", m.screen));
+            press(b -> m.pad1.dpad_right = b); on[0] = 0; m.pad1.a = true; run(8, t -> { if (one.isPwmEnabled() && two.isPwmEnabled()) on[0]++; }); m.pad1.a = false; run(0.3, null);
+            if (spot) check(n + "BOTH stays off", on[0] == 0 && m.says("goes to one spot"), String.join(" / ", m.screen));
+            else if (!blind) {
+                check(n + "BOTH moves it", on[0] > 0 && m.says("BOTH: moves at"), String.join(" / ", m.screen)); press(b -> m.pad1.x = b); press(b -> m.pad1.x = b); far[0] = 0; m.pad1.a = true; run(25, t -> far[0] = Math.max(far[0], Math.abs(g.turret()))); m.pad1.a = false; run(0.3, null);
+                check(n + "SWEEP finishes near the front and stays far from the end of the cable", m.says("SWEEP is done") && m.says("Speed, degrees per second") && far[0] > 44 && far[0] < 72 && Math.abs(g.turret()) < 12 && !one.isPwmEnabled() && !two.isPwmEnabled(), f("went %.0f, ", far[0]) + String.join(" / ", m.screen));
+                m.pad1.a = true; run(1.2, null); m.pad1.a = false; run(0.02, null); boolean off = !one.isPwmEnabled() && !two.isPwmEnabled(); check(n + "let go in the middle of a SWEEP, and it stops", off && m.says("You let go"), "");
+                press(b -> m.pad1.x = b); press(b -> m.pad1.x = b); g.farLeft = g.farRight = 0; for (int i = 0; i < 12; i++) { m.pad1.b = true; run(0.7, null); m.pad1.b = false; run(0.2, null); } for (int i = 0; i < 25; i++) { m.pad1.a = true; run(0.7, null); m.pad1.a = false; run(0.2, null); }
+                check(n + "many nudges never reach the end of the cable", g.farRight < -60 && g.farRight > -90 && g.farLeft > 145 && g.farLeft < 180 && m.says("end of the cable"), f("%.0f to %.0f", g.farRight, g.farLeft));
+                m.pad1.b = true; run(0.1, null); g.wires = false; run(0.3, null); check(n + "the wire comes out, and it stops", !one.isPwmEnabled() && !two.isPwmEnabled() && m.says("loose"), String.join(" / ", m.screen)); m.pad1.b = false;
+            }
+            m.stop(); check(n + "limp after STOP", !one.isPwmEnabled() && !two.isPwmEnabled(), "");
         });
 
         // -------------------------------------------------------------- the sticks, and what our real turret has

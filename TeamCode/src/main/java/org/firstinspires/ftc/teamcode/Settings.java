@@ -101,7 +101,7 @@ public final class Settings {
         public static boolean TURRET_MOTOR_REVERSED = false;
         public static String TURRET_SERVO = "";
         /**
-         * The two spinning servos on our turret. They can't tell us where they point, so we never turn them.
+         * The two spinning servos on our turret. TeleOp and Auto don't turn them yet. Only "Turret Servo Check" does.
          * HOLD_TURRET_STILL (under Turret) is the only thing that uses these names.
          */
         public static String TURRET_SPIN_1 = "Turret1";

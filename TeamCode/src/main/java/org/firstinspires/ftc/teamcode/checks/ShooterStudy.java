@@ -282,9 +282,8 @@ public class ShooterStudy extends OpMode {
     private void measureBite() {
         double bite = (lostBefore - robot.shooter.getWheel().getLostRpm()) * Settings.Counting.AT_RPM / rpm;
         lostBefore = Double.NaN;        // only once for every feed
-        if (!(bite > 25 && bite < 600)) return;
+        if (!(bite > 25 && bite < 1600)) return;
         bites.add(bite);
-        if (bites.size() < 2) return;
         List<Double> sorted = new ArrayList<>(bites);
         Collections.sort(sorted);
         // A bit too low is fine, too high misses balls.

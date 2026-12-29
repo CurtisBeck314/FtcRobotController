@@ -38,6 +38,7 @@ public final class Match {
         double end = robot.world.t + seconds; if (during != null) during.run();
         while (robot.world.t < end) { pads(); op.init_loop(); flush(); robot.world.advance(0.02); }
     }
+    public void initStep() { pads(); op.init_loop(); flush(); robot.world.advance(0.02); }
     /** Press and let go during INIT. */
     public void tap(Consumer<Gamepad> down, Consumer<Gamepad> up) { down.accept(pad1); for (int i = 0; i < 4; i++) { pads(); op.init_loop(); flush(); robot.world.advance(0.02); } up.accept(pad1); for (int i = 0; i < 4; i++) { pads(); op.init_loop(); flush(); robot.world.advance(0.02); } }
 

@@ -29,7 +29,7 @@ public final class Study {
     public static void main(String[] a) throws Exception {
         long seed = a.length > 0 ? Long.parseLong(a[0]) : 1; Measured.file = java.io.File.createTempFile("measured", ".txt"); Measured.file.delete();
         shooterTuned(); MatchMemory.forget(); ShooterStudy.forget(); p = new PretendRobot(seed); if (a.length > 1) p.ballJoules = Double.parseDouble(a[1]); if (a.length > 2) Settings.Counting.RPM_PER_BALL = Double.parseDouble(a[2]);
-        saving = a.length > 3; m = new Match(p); Settings.Switches.SAVE_LOG_FILES = saving; p.place(-12.75, -45, 90); m.init(new ShooterStudy(), 0.5, null); m.start(); m.run(0.3, null);
+        if (Boolean.getBoolean("real")) p.realWheel(); saving = a.length > 3; m = new Match(p); Settings.Switches.SAVE_LOG_FILES = saving; p.place(-12.75, -45, 90); m.init(new ShooterStudy(), 0.5, null); m.start(); m.run(0.3, null);
         load(4); for (int i = 0; i < 5; i++) { if (p.onBoard == 0) load(4); System.out.println("part 1: " + shoot()); }
         m.pad1.x = true; m.run(0.1, null); m.pad1.x = false; m.run(0.2, null); System.out.println(m.says("top speed is 3000") ? "TOP is 3000" : "TOP IS WRONG"); fastest = 0; int wrong = 0, notFour = 0; double t0 = m.time();
         for (int i = 1; i <= 16; i++) { load(4); String line = shoot(); if (outs != counts) wrong++; if (outs != 4) notFour++; System.out.println("round " + i + ": " + line); }
