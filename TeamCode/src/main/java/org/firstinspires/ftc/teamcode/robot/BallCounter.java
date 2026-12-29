@@ -1,70 +1,116 @@
 package org.firstinspires.ftc.teamcode.robot;
 
 /**
- * Counts balls by watching a spinning wheel slow down. No sensor needed.
+ * Counts the balls going into the intake. No sensor needed.
  *
- * When a ball goes through, the wheel slows, then recovers. We count one ball when the speed
- * falls DROP below its last high. Then we wait until it climbs RISE back up before we are ready
- * for the next ball. That way one ball can't count twice, and two balls close together still
- * count as two.
+ * Every ball pushes back on the intake for a moment, so the motor has to push harder. That's a bump:
  *
- * The intake uses this. The shooter has a better way, in ShotCounter.
+ *     push        __          __
+ *                /  \        /  \
+ *     ----------/    \------/    \-----
+ *               ball 1      ball 2
+ *
+ * A bump bigger than the line is a ball. Tiny ones are just the motor shaking. It doesn't wait for the push to come all
+ * the way back down, so two balls close together still count as two.
+ *
+ * It works the same way as DipCounter in biobuzz_counter. The shooter has its own way, in ShotCounter.
  */
 public final class BallCounter {
-    private boolean ready = true;
-    private double high;
-    private double low;
+    private static final double SAME_BALL_SECONDS = 0.15;   // two bumps closer than this are one ball
+    private static final double OVER_SECONDS = 0.5;         // it hasn't gone any higher for this long, so the bump is over
+
     private boolean started;
+    private boolean inBump;
+    private boolean counted;        // we already counted a ball for this bump
+    private double low;             // the push before the bump
+    private double high;            // the most it got to
+    private double bump;
+    private double sinceHigh;
+    private double sinceBall = 9;
     private int count;
 
     /**
-     * Call once per loop with the wheel's speed. Returns true on the loop where a ball is noticed.
+     * Call once per loop. Returns true on the loop where a ball is noticed.
      *
-     * @param drop how far the speed has to fall to count a ball
-     * @param rise how far it has to climb back before the next ball can count
+     * @param push how hard the intake is pushing, in amps
+     * @param line a bump bigger than this is a ball
+     * @param dt   seconds since the last call
      */
-    public boolean update(double speed, double drop, double rise) {
+    public boolean update(double push, double line, double dt) {
+        double tiny = line / 3;
+        sinceBall += dt;
+        sinceHigh += dt;
         if (!started) {
             started = true;
-            high = speed;
+            inBump = false;
+            startOver(push);
         }
-        if (ready) {
-            high = Math.max(high, speed);
-            if (high - speed > drop) {
-                ready = false;
-                low = speed;
-                count++;
-                return true;
-            }
+        double before = high;
+        if (push > high) {
+            high = push;
+            sinceHigh = 0;
+        }
+
+        if (!inBump) {
+            // Remember the lowest push. If it stays a bit higher, slowly get used to that.
+            if (push < low || push < high - tiny) high = push;
+            low = Math.min(push, low + (push - low) * Math.min(1, dt));
+            bump = push - low;
+            if (bump < tiny) return false;
+            inBump = true;
+            counted = false;
         } else {
-            low = Math.min(low, speed);
-            if (speed - low > rise) {
-                ready = true;
-                high = speed;
-            }
+            bump += Math.max(0, push - before);
         }
-        return false;
+
+        boolean newBall = !counted && bump > line && sinceBall > SAME_BALL_SECONDS;
+        if (newBall) {
+            counted = true;
+            sinceBall = 0;
+            count++;
+        }
+        // The bump is over when the push has started to come back down, or when it's done climbing.
+        if (high - push > Math.max(tiny, bump / 5) || sinceHigh > OVER_SECONDS) {
+            inBump = false;
+            startOver(push);
+        }
+        return newBall;
     }
 
-    /** Forget the last high and low (but keep the count). Call this when the motor stops or changes speed. */
+    private void startOver(double push) {
+        low = push;
+        high = push;
+        sinceHigh = 0;
+    }
+
+    /** Forget the last bump (but keep the count). Call this when the motor stops. */
     public void restart() {
-        ready = true;
         started = false;
+        inBump = false;
+        bump = 0;
     }
 
-    /** A ball is going through right now, and it's already counted. Wait for the speed to come back up. */
-    public void startWithBall() {
+    /** A ball is going through right now, and it isn't counted yet, because it was there before we started looking. */
+    public void startWithBall(double push) {
         started = true;
-        ready = false;
-        low = Double.MAX_VALUE;
+        inBump = true;
+        counted = true;
+        startOver(push);
+        sinceBall = 0;
+        count++;
     }
 
     public int getCount() {
         return count;
     }
 
-    /** True while the wheel is still slowed down by a ball. */
+    /** How big the bump is that we're in, or the last one, in amps. */
+    public double getBump() {
+        return bump;
+    }
+
+    /** True while a ball is still pushing back. */
     public boolean isBallPassing() {
-        return !ready;
+        return inBump && counted;
     }
 }

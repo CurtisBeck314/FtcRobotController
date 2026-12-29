@@ -17,9 +17,12 @@ import org.firstinspires.ftc.teamcode.Settings;
 public final class Flywheel {
     /** If the trim gets bigger than this many volts, the guess is just wrong and needs tuning. */
     private static final double MOST_TRIM = 1.0;
+    /** The other encoder counted this far while ours stood still, so ours isn't working. */
+    private static final double SWITCH_TICKS = 20;
 
     private final Motor motor;
     private final Motor helper;
+    private Motor encoder;          // the motor whose encoder we go by. Both turn the same wheel, so either one will do
     private final WheelSpeed speed = new WheelSpeed();
     private final ElapsedTime sinceEncoderMoved = new ElapsedTime();
 
@@ -30,14 +33,17 @@ public final class Flywheel {
     private double power;
     private double trim;
     private double lastTicks;
+    private double otherTicks;
+    private double otherMoved;      // how far the other encoder counted since ours last moved
     private double turned;          // how far the wheel has turned, in ticks
     private boolean encoderDead;
     private double testPower = Double.NaN;
 
-    /** @param helper a second motor on the same wheel, which just copies the first one. Can be null. */
+    /** @param helper a second motor on the same wheel, which gets the same power as the first one. Can be null. */
     public Flywheel(Motor motor, Motor helper) {
         this.motor = motor;
         this.helper = helper;
+        encoder = motor;
     }
 
     public void setTarget(double newRpm) {
@@ -48,11 +54,12 @@ public final class Flywheel {
     public void update(double dt, double batteryVolts) {
         if (Double.isNaN(trim)) trim = 0;               // from a silly number on the live page (see WheelSpeed)
         if (Double.isNaN(plainRpm)) plainRpm = 0;
-        double ticks = motor.getTicks();
+        useTheOneThatWorks();
+        double ticks = encoder.getTicks();
         // This wheel only ever turns one way. So if the encoder counts down, it's just wired the other way around, and we
         // drop the minus sign. Without this, the robot would think the wheel is too slow and give it full power.
         turned += Math.abs(ticks - lastTicks);
-        hubRpm = Math.abs(motor.getTicksPerSecond()) / Settings.Shooter.TICKS_PER_TURN * 60;
+        hubRpm = Math.abs(encoder.getTicksPerSecond()) / Settings.Shooter.TICKS_PER_TURN * 60;
         // The trim is how much more push it really takes than our numbers say. That's the same as more friction.
         // If nobody measured COAST, friction says about how fast it slows down by itself. A trim below 0 doesn't mean less friction.
         double coast = Settings.Shooter.COAST > 0 ? Settings.Shooter.COAST
@@ -70,6 +77,22 @@ public final class Flywheel {
         motor.setPower(choosePower(batteryVolts));
         power = motor.getPower();
         if (helper != null) helper.setPower(power);
+    }
+
+    /** If our encoder stands still while the one on the other motor counts, its wire is out or was never in. So go by the other one. */
+    private void useTheOneThatWorks() {
+        if (helper == null) return;
+        Motor other = encoder == motor ? helper : motor;
+        double now = other.getTicks();
+        otherMoved = encoder.getTicks() != lastTicks ? 0 : otherMoved + Math.abs(now - otherTicks);
+        otherTicks = now;
+        if (otherMoved < SWITCH_TICKS) return;
+        otherTicks = encoder.getTicks();
+        encoder = other;
+        lastTicks = now;
+        otherMoved = 0;
+        sinceEncoderMoved.reset();
+        encoderDead = false;
     }
 
     /**
@@ -129,6 +152,11 @@ public final class Flywheel {
 
     public boolean isEncoderDead() {
         return encoderDead;
+    }
+
+    /** The first shooter motor's encoder doesn't work, so we're going by the second one's. */
+    public boolean isUsingOtherEncoder() {
+        return encoder != motor;
     }
 
     public double getTarget() {

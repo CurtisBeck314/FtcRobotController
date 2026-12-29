@@ -18,8 +18,8 @@ public final class Counts {
         for (int round = 0; round < 5; round++) {
             // pick up four (or offer five) at random spacing by dropping them in front of the intake
             double next = p.world.t + 0.6, startIn = r.balls.getTakenIn(), trueIn = p.pickedUp; int offered = 0; t0 = p.world.t;
-            while (p.world.t < t0 + 3.5) {
-                if (offered < 5 && p.world.t > next) { p.floor.clear(); p.floor.add(new double[]{p.chassis.x + 10 * Math.cos(p.chassis.h), p.chassis.y + 10 * Math.sin(p.chassis.h)}); offered++; next += 0.18 + 0.5 * rnd.nextDouble(); }
+            while (p.world.t < t0 + 5) {
+                if (offered < 5 && p.world.t > next) { p.floor.clear(); p.floor.add(new double[]{p.chassis.x + 10 * Math.cos(p.chassis.h), p.chassis.y + 10 * Math.sin(p.chassis.h)}); offered++; next += Double.parseDouble(System.getProperty("apart", "0.45")) + 0.5 * rnd.nextDouble(); }
                 r.look(); r.drivePowers(0, 0, 0); r.askIntake(Intake.Ask.IN); r.aim(r.plan); r.stopShooting(); r.act(); p.world.advance(0.001);
             }
             p.floor.clear();

@@ -76,6 +76,7 @@ public final class Robot {
     private boolean hubsAnswered = true;
     private boolean hubDead;
     private boolean turretWasBroken;        // the last time every hub answered
+    private int lastOnBoard;
     private double sinceReading;            // seconds since the hubs last gave us real numbers
     private boolean readTransferNext;
     private boolean shotNow;
@@ -244,8 +245,8 @@ public final class Robot {
 
         // The shooter goes first, because its math needs even timing. It reads the speed and sets the
         // power in one go. Its target is 0 until a program asks for something, so nothing moves in INIT.
-        // The battery gets read more while shooting or picking up, because the voltage dips and we'd mistake it for a ball.
-        double wait = feedingLately ? 0 : intake.getState() == Intake.State.IN ? 0.03 : 0.1;
+        // The battery gets read more while shooting, because the voltage dips and we'd mistake it for a ball.
+        double wait = feedingLately ? 0 : 0.1;
         if (battery != null && sinceBattery.seconds() > wait) {
             double volts = battery.getVoltage();
             if (volts > 6) now.batteryVolts = volts;    // a hub that isn't answering says 0
@@ -259,10 +260,15 @@ public final class Robot {
             // While we're feeding with the robot parked, balls moving from the intake to the transfer
             // also slow the intake. Those were already counted, unless we thought we were out.
             boolean ourOwn = shooting.isFeeding() && intakeAsk == Intake.Ask.OFF && balls.getOnBoard() > 0;
-            ballInNow = intake.checkForBall(dt, now.batteryVolts) && !ourOwn;
+            // A hub made us wait? Then the last numbers from the intake can't be trusted, and a 0 could look like a ball.
+            if (dt > 0.1 || shooterDt > dt) intake.hubWasSilent();
+            ballInNow = intake.checkForBall(dt) && !ourOwn;
+            transfer.update(!intake.hasNoEncoder());
         }
         position.update(drive.getEffort(), drive.getExpectedMotion(position.getPose().heading));
         balls.update(ballInNow, shotNow, isFeeding(), !shooter.getWheel().isEncoderDead());
+        if (balls.getOnBoard() == 0 && lastOnBoard > 0) transfer.robotIsEmpty();
+        lastOnBoard = balls.getOnBoard();
 
         tippedNow = false;
         if (shotNow) {
@@ -522,7 +528,11 @@ public final class Robot {
             all.add("Do part 3 of \"5 Position Check\". Until then, the position can be off by many inches after the robot turns.");
         }
         if (turret.isBroken()) all.add("The turret isn't moving, or its encoder stopped or started over. It's off, and the whole robot turns to aim.");
+        if (intake.isJammed()) all.add("INTAKE JAMMED. Let go of the bumper, then push the balls out with the left bumper.");
         if (shooter.getWheel().isEncoderDead()) all.add("The shooter's encoder isn't moving. Using plain power, and shots aren't counted.");
+        else if (shooter.getWheel().isUsingOtherEncoder()) {
+            all.add("The encoder on " + Settings.Names.SHOOTER + " isn't counting, so we go by the one on " + Settings.Names.SHOOTER_HELPER + ". That works fine.");
+        }
         if (position.getJumps() > 0) all.add("The Pinpoint lost its place (" + position.getJumps() + " so far). Check its wire.");
         if (!live.problem().isEmpty()) all.add(live.problem());
         if (!Measured.getProblem().isEmpty()) all.add(Measured.getProblem());

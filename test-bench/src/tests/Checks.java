@@ -24,7 +24,7 @@ public final class Checks {
             case "shooter": {
                 fresh(seed); m.init(new ShooterTuner(), 0.3, null); m.start(); m.run(0.2, null); tapA(); m.run(20, null); screen("tuned"); m.stop(); m.run(0, null);
                 // dead encoder, then backward encoder
-                fresh(seed); p.shooter.encoderPlugged = false; m.init(new ShooterTuner(), 0.3, null); m.start(); tapA(); m.run(3, null); screen("encoder unplugged"); System.out.println("   power now " + p.shooter.getPower()); m.stop();
+                fresh(seed); p.shooter.encoderPlugged = p.helper.encoderPlugged = false; m.init(new ShooterTuner(), 0.3, null); m.start(); tapA(); m.run(3, null); screen("encoder unplugged"); System.out.println("   power now " + p.shooter.getPower()); m.stop();
                 Measured.forgetAll(); fresh(seed); p.shooter.encoderBackward = true; m.init(new ShooterTuner(), 0.3, null); m.start(); m.run(0.2, null); tapA(); m.run(30, null); screen("encoder counts backward"); m.stop();
                 break; }
             case "shots": {

@@ -31,9 +31,8 @@ public final class MatchMemory {
     /** True if it stopped seeing the turret move, or the encoder started over at 0. Either way, the front might be wrong now. */
     public static boolean turretBroke = false;
 
-    /** How fast our intake runs on 12 volts, and how long it takes to start. 0 means it hasn't run yet. See Intake. */
-    public static double intakeNormalSpeed;
-    public static double intakeQuickestStart;
+    /** How hard our intake pushes with no ball in it, in amps. 0 means it hasn't run yet. See Intake. */
+    public static double intakeNormalPush;
 
     private MatchMemory() {
     }
@@ -50,7 +49,6 @@ public final class MatchMemory {
         turretFrontTicks = Double.NaN;
         turretLastTicks = 0;
         turretBroke = false;
-        intakeNormalSpeed = 0;
-        intakeQuickestStart = 0;
+        intakeNormalPush = 0;
     }
 }

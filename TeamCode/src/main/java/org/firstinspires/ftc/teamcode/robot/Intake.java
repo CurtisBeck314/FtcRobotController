@@ -25,28 +25,28 @@ public final class Intake {
     private final Motor motor;
     private final BallCounter counter = new BallCounter();
     private final ElapsedTime inState = new ElapsedTime();
+    private final ElapsedTime settling = new ElapsedTime();     // it just started, or a hub just came back
     private final ElapsedTime sinceFull = new ElapsedTime();
     private final ElapsedTime sinceEncoderMoved = new ElapsedTime();
+    private final ElapsedTime stuckTime = new ElapsedTime();
 
     private State state = State.OFF;
+    private boolean jammed;         // it got stuck, so it rests until the driver lets go
     private boolean noEncoder;
     private double lastTicks;
-    private double normalSpeed;     // how fast it runs with no ball in it on 12 volts, ticks per second. 0 until we've seen it run
-    private boolean startedUp;      // true once it's up to speed after being turned on
-    private boolean fromStop;       // it was standing still when it got turned on
-    private double quickestStart;   // seconds to get up to speed with no ball in the way
-    private double slowFor;         // seconds it's been slowed down without a break
-    private double volts = 12;      // the battery a moment ago
-    private double normalAmps;
     private double speed;
     private double amps;
-    private double dip;
+    private double slowAmps;
+    private double slowSpeed;
+    private double push;            // how hard the balls push back, in amps
+    private double normalPush;      // the same with no ball in it. 0 until we've seen it run
+    private boolean startedUp;      // true once it's done starting
+    private boolean startOver;      // forget the old numbers
 
     public Intake(HardwareMap hardwareMap, List<String> problems) {
         motor = new Motor(hardwareMap, Settings.Names.INTAKE, Settings.Names.INTAKE_REVERSED, false, problems);
         // What the last program learned about our own intake is still true.
-        normalSpeed = MatchMemory.intakeNormalSpeed;
-        quickestStart = MatchMemory.intakeQuickestStart;
+        normalPush = MatchMemory.intakeNormalPush;
     }
 
     /** Call once per loop. full is true when we already hold four. */
@@ -74,11 +74,18 @@ public final class Intake {
                 if (state != State.SPIT || inState.seconds() > Settings.Intake.SPIT_SECONDS) next = State.OFF;
                 break;
         }
+        // Stuck? That drains the battery and heats the motor. So it rests until the driver lets go, or says to keep
+        // going anyway.
+        if (ask != Ask.IN) jammed = false;
+        if (state != State.IN || ask == Ask.ANYWAY || amps < Settings.Intake.JAM_AMPS) stuckTime.reset();
+        if (stuckTime.seconds() > Settings.Intake.JAM_SECONDS) jammed = true;
+        if (jammed) next = State.OFF;
+
         if (next != state) {
             state = next;
             inState.reset();
+            settling.reset();
             startedUp = false;
-            fromStop = speed < 0.1 * Math.max(1, normalSpeed);
             counter.restart();
         }
         switch (state) {
@@ -98,80 +105,54 @@ public final class Intake {
     }
 
     /**
-     * Returns true on the loop where a new ball is noticed. A ball makes the intake slow down, and
-     * makes the motor pull more current. We use the speed if the encoder is plugged in, because
-     * it's free to read. Otherwise we use the current.
+     * Returns true on the loop where a new ball is noticed.
      *
-     * Driving hard pulls the battery down, and that slows the intake too. So we work out how fast it would be going
-     * on 12 volts, or four hard turns would look like four balls.
+     * A motor pulls amps for two reasons: to push a ball, and to speed itself up. Driving hard drains the battery, and
+     * then the intake slows down and speeds up again with no ball there. The encoder tells us how much of the amps that
+     * was. Take it off, and what's left is the balls. With no encoder wire the speed is 0, so nothing gets taken off, and
+     * then hard driving can look like a ball.
      */
-    public boolean checkForBall(double dt, double batteryVolts) {
+    public boolean checkForBall(double dt) {
         double ticks = motor.getTicks();
         if (ticks != lastTicks || state != State.IN) sinceEncoderMoved.reset();
         if (ticks != lastTicks) noEncoder = false;
         else if (sinceEncoderMoved.seconds() > 0.25) noEncoder = true;
         lastTicks = ticks;
 
-        double mix = Math.min(1, dt / 0.025);
-        speed += (Math.abs(motor.getTicksPerSecond()) - speed) * mix;
-        volts += (batteryVolts - volts) * Math.min(1, dt / 0.15);   // the intake takes a moment to follow the battery
-        dip = 0;
-        if (state != State.IN) {
-            amps = 0;
-            return false;
+        if (startOver) {
+            startOver = false;
+            speed = slowSpeed = Math.abs(motor.getTicksPerSecond());
+            amps = slowAmps = state == State.IN ? motor.getAmps() : 0;
         }
-        if (noEncoder) amps += (motor.getAmps() - amps) * mix;
+        // Smooth out the shaking.
+        speed += (Math.abs(motor.getTicksPerSecond()) - speed) * dt / (dt + 0.02);
+        amps += ((state == State.IN ? motor.getAmps() : 0) - amps) * dt / (dt + 0.02);
+        slowAmps += (amps - slowAmps) * dt / (dt + 0.04);
+        slowSpeed += (speed - slowSpeed) * dt / (dt + 0.04);
+        double speedingUp = (speed - slowSpeed) / 0.04;
+        push = slowAmps - Settings.Counting.AMPS_TO_SPEED_UP * speedingUp / 1000;
 
-        double at12 = speed * 12 / volts;
-        if (!startedUp) return checkForBallWhileStarting(at12);
-        if (noEncoder) {
-            if (!counter.isBallPassing()) normalAmps += (amps - normalAmps) * Math.min(1, dt / 1.0);
-            dip = amps - normalAmps;
-            return counter.update(-dip, Settings.Counting.INTAKE_AMPS_DROP, Settings.Counting.INTAKE_AMPS_RISE);
-        }
-        if (normalSpeed < at12) normalSpeed = at12;             // it was still speeding up
-        // Between two balls it's still slowed down. That isn't normal, so don't learn from it.
-        else if (!counter.isBallPassing() && at12 > 0.85 * normalSpeed) normalSpeed += (at12 - normalSpeed) * Math.min(1, dt / 1.0);
-        slowFor = counter.isBallPassing() ? slowFor + dt : 0;
-        if (slowFor > 1.0 && at12 > 0.6 * normalSpeed) {
-            // No ball takes that long. The intake just runs slower than it used to, so this is normal now. Without this,
-            // it would count a ball that isn't there every time it's turned on.
-            normalSpeed = at12;
-            counter.restart();
-        }
-        if (normalSpeed < 1) return false;
-        MatchMemory.intakeNormalSpeed = normalSpeed;
-        dip = 1 - at12 / normalSpeed;
-        return counter.update(-dip, Settings.Counting.INTAKE_DROP, Settings.Counting.INTAKE_RISE);
-    }
-
-    /**
-     * The motor is always slow and pulls hard while it's starting, so a dip means nothing yet. But if a ball
-     * is already sitting at the intake, getting up to speed takes a lot longer than usual. Without this we'd
-     * miss that ball, and then we'd pick up a fifth one.
-     */
-    private boolean checkForBallWhileStarting(double at12) {
-        double time = inState.seconds();
-        if (!noEncoder && normalSpeed > 0) {
-            if (at12 > 0.92 * normalSpeed) {
-                startedUp = true;
-                if (fromStop && (quickestStart == 0 || time < quickestStart)) quickestStart = time;
-                MatchMemory.intakeQuickestStart = quickestStart;
-                return false;
-            }
-            if (fromStop && quickestStart > 0 && Settings.Counting.SLOW_START > 0 && time > quickestStart * Settings.Counting.SLOW_START) {
-                startedUp = true;
-                counter.startWithBall();
+        // Every motor pulls a lot while it's starting, so that part doesn't count.
+        if (state != State.IN || settling.seconds() < Settings.Counting.INTAKE_START_SECONDS) return false;
+        if (!startedUp) {
+            startedUp = true;
+            // Was a ball already sitting there when it started? Then it's pushing harder than it normally does.
+            if (normalPush > 0 && push - normalPush > Settings.Counting.AMPS_PER_BALL) {
+                counter.startWithBall(push);
                 return true;
             }
         }
-        if (time < Settings.Counting.INTAKE_START_SECONDS) {
-            normalAmps = amps;
-            return false;
-        }
-        startedUp = true;
-        if (normalSpeed == 0) normalSpeed = at12;
-        return false;
+        boolean ball = counter.update(push, Settings.Counting.AMPS_PER_BALL, dt);
+        if (!counter.isBallPassing()) normalPush += (push - normalPush) * (normalPush == 0 ? 1 : Math.min(1, dt));
+        MatchMemory.intakeNormalPush = normalPush;
+        return ball;
+    }
+
+    /** Start looking again, once the numbers have settled. */
+    public void hubWasSilent() {
+        settling.reset();
+        startOver = true;
+        counter.restart();
     }
 
     /** Off right now, even in the middle of a spit. */
@@ -193,17 +174,26 @@ public final class Intake {
         return speed;
     }
 
-    /** Only read when the encoder isn't plugged in. Otherwise 0. */
     public double getAmps() {
-        return noEncoder ? amps : 0;
+        return amps;
     }
 
-    /** How much slower than normal (0.2 is 20%), or how many amps above normal if there's no encoder. */
-    public double getDip() {
-        return dip;
+    /** How hard the balls push back, in amps. About 1 with no ball. */
+    public double getPush() {
+        return push;
     }
 
-    public boolean isUsingCurrent() {
+    /** How big the last bump was, in amps. */
+    public double getBump() {
+        return counter.getBump();
+    }
+
+    /** It got stuck, and it's resting until the driver lets go. */
+    public boolean isJammed() {
+        return jammed;
+    }
+
+    public boolean hasNoEncoder() {
         return noEncoder;
     }
 }

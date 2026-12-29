@@ -16,7 +16,7 @@ public final class LongAutoTrouble {
         for (int i = Integer.parseInt(a[0]); i < Integer.parseInt(a[1]); i++) {
             int w = i % names.length; double at = 0.3 + 21 * ((i * 0.6180339) % 1); boolean[] done = {false};
             try {
-            auto(700 + i, (i / names.length) % 2 == 0, plan, () -> { p.spills = true; if (w == 8) p.shooter.encoderPlugged = false; if (w == 9) p.ballNm = 0.01; if (w == 11) Settings.Turret.CHECKED = false; if (w == 12) Settings.Drive.AUTO_SPEED = 25; if (w == 13) p.feedGapSeconds = 0.75; }, t -> {
+            auto(700 + i, (i / names.length) % 2 == 0, plan, () -> { p.spills = true; if (w == 8) p.shooter.encoderPlugged = p.helper.encoderPlugged = false; if (w == 9) p.ballNm = 0.01; if (w == 11) Settings.Turret.CHECKED = false; if (w == 12) Settings.Drive.AUTO_SPEED = 25; if (w == 13) p.feedGapSeconds = 0.75; }, t -> {
                 if (w == 1) fault(t > at && t < at + 1); if (w == 2) fault(t > at);
                 if (t > at && !done[0]) { done[0] = true; if (w == 3) p.pinpoint.powerBlink(0.4); if (w == 4) p.pinpoint.setTo(0, 0, 0); if (w == 5) p.pinpoint.jump(-30, 26, 0.5); if (w == 6) p.hub.silence(0.6); }
                 if (w == 6 && t < at + 1) p.broken.clear();

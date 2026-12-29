@@ -52,6 +52,8 @@ public final class FakeMotor implements DcMotorEx, World.Thing {
     /** Number of motors sharing this load through the same shaft (they each push). */
     public double power = 0;            // as commanded, before direction
     public double amps = 0;
+    /** On the real robot the hub's amps were as late as its speed (Dec 29). */
+    public static double AMPS_LATE = Double.parseDouble(System.getProperty("late", "0.036")); double ampsReading = 0;
     public double shaftTorque = 0;
     public double hubOutput = 0;        // what the hub is really applying, before "mounted"
 
@@ -117,6 +119,7 @@ public final class FakeMotor implements DcMotorEx, World.Thing {
         if (COASTS && out != 0 && Math.abs(out) < 1 && current * out < 0) current = 0;
         current = Math.max(-20, Math.min(20, current));
         amps = Math.abs(current);
+        ampsReading += (amps - ampsReading) * dt / AMPS_LATE;
         hub.world.battery.amps += Math.max(0, current * out);
         shaftTorque = mounted * current * spec.kt;
         if (drivesLoad) load.step(shaftTorque + (partner != null ? partner.shaftTorque : 0), dt);
@@ -155,7 +158,7 @@ public final class FakeMotor implements DcMotorEx, World.Thing {
     @Override public ZeroPowerBehavior getZeroPowerBehavior() { return zero; }
     @Override public void setPowerFloat() { zero = ZeroPowerBehavior.FLOAT; setPower(0); }
     @Override public boolean getPowerFloat() { return zero == ZeroPowerBehavior.FLOAT && power == 0; }
-    @Override public double getCurrent(CurrentUnit u) { if (!hub.command() || !hub.answered) return 0; return u == CurrentUnit.AMPS ? amps : amps * 1000; }
+    @Override public double getCurrent(CurrentUnit u) { if (!hub.command() || !hub.answered) return 0; return u == CurrentUnit.AMPS ? ampsReading : ampsReading * 1000; }
     @Override public double getCurrentAlert(CurrentUnit u) { return 5; }
     @Override public void setCurrentAlert(double c, CurrentUnit u) { }
     @Override public boolean isOverCurrent() { return amps > 9; }

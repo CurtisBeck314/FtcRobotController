@@ -14,7 +14,7 @@ public final class Watch {
                 double d = Math.atan2(goal[1] - p.chassis.y, goal[0] - p.chassis.x) - p.chassis.h; m.driveY((-0.35 * Math.cos(d))); m.driveX((-0.4 * Math.sin(d)));
                 if (t > next[0]) { p.floor.clear(); p.floor.add(new double[]{p.chassis.x + 10 * Math.cos(p.chassis.h), p.chassis.y + 10 * Math.sin(p.chassis.h)}); next[0] = t + 0.4 + 1.2 * rnd.nextDouble(); }
                 boolean in = r.intake.getState() == Intake.State.IN; if (!in) { on[0] = t; on[1] = 0; on[2] = r.intake.getSpeed(); on[3] = p.pickedUp; } else if (on[1] == 0 && r.intake.getSpeed() > 0.92 * 2600) { on[1] = 1; System.out.printf("spinup from %.0f took %.3f with %.0f balls, %.1f V%n", on[2], t - on[0], p.pickedUp - on[3], r.now.batteryVolts); }
-                if (r.balls.getTakenIn() != was[0]) { log.append(String.format("%.2f counted in  (dip %.2f)%n", t, r.intake.getDip())); was[0] = r.balls.getTakenIn(); }
+                if (r.balls.getTakenIn() != was[0]) { log.append(String.format("%.2f counted in  (bump %.2f)%n", t, r.intake.getBump())); was[0] = r.balls.getTakenIn(); }
                 if (p.pickedUp != was[1]) { log.append(String.format("%.2f REALLY in   intake %s speed %.0f feeding %b onboard %d%n", t, r.intake.getState(), r.intake.getSpeed(), r.isFeeding(), p.onBoard)); was[1] = p.pickedUp; }
                 if (r.balls.getShots() != was[2]) { log.append(String.format("%.2f counted shot, thinks %d%n", t, r.balls.getOnBoard())); was[2] = r.balls.getShots(); }
                 if (p.shot != was[3]) { log.append(String.format("%.2f REALLY shot, has %d%n", t, p.onBoard)); was[3] = p.shot; }

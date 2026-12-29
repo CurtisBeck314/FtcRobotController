@@ -1,6 +1,7 @@
 package org.firstinspires.ftc.teamcode.robot;
 
 import com.qualcomm.robotcore.hardware.HardwareMap;
+import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.teamcode.Settings;
 
@@ -9,15 +10,50 @@ import java.util.List;
 /**
  * Carries balls from the intake up into the shooter. The trigger sits between this and the wheel, so PICKUP is only for
  * when it's closed, and FEED is only for when it's open. Robot.act() takes care of that.
+ *
+ * While picking up, the first ball goes up until it hits the closed trigger, and then the motor can't turn. At full power it
+ * still pulled 11 amps that way on the real robot (Dec 29), ten times what the intake needs, and that slowed the intake down.
+ * So then it turns off and brakes, and the ball stays there until the trigger opens.
+ *
+ * Don't make it push gently instead. At 0.3 the stuck motor made the Expansion Hub stop answering, for up to 1.2 seconds at
+ * a time, and the whole robot froze.
  */
 public final class Transfer {
     public enum State { OFF, PICKUP, FEED, OUT }
 
     private final Motor motor;
+    private final ElapsedTime stuckTime = new ElapsedTime();
+    private final ElapsedTime sinceAmps = new ElapsedTime();
     private State state = State.OFF;
+    private boolean ballAtTrigger;
+    private double amps;
 
     public Transfer(HardwareMap hardwareMap, List<String> problems) {
         motor = new Motor(hardwareMap, Settings.Names.TRANSFER, Settings.Names.TRANSFER_REVERSED, false, problems);
+    }
+
+    /**
+     * Call once per loop.
+     *
+     * @param mayStop false keeps it at full power. With no encoder on the intake, the battery jumping back up when this
+     *                motor turns off would look like a ball.
+     */
+    public void update(boolean mayStop) {
+        if (state == State.FEED || state == State.OUT || !mayStop) ballAtTrigger = false;
+        boolean running = state == State.PICKUP && !ballAtTrigger && mayStop;
+        // Reading the amps takes 2 ms, so only when we need them, and not every loop.
+        if (running && sinceAmps.seconds() > 0.04) {
+            sinceAmps.reset();
+            amps = motor.getAmps();
+        }
+        if (!running) amps = 0;
+        if (amps < Settings.Transfer.STUCK_AMPS) stuckTime.reset();
+        if (stuckTime.seconds() > 0.1) ballAtTrigger = true;
+    }
+
+    /** All the balls are out, so there's nothing at the trigger. */
+    public void robotIsEmpty() {
+        ballAtTrigger = false;
     }
 
     public void setState(State newState) {
@@ -27,7 +63,7 @@ public final class Transfer {
                 motor.setPower(0);
                 break;
             case PICKUP:
-                motor.setPower(Settings.Transfer.PICKUP_POWER);
+                motor.setPower(ballAtTrigger ? Settings.Transfer.HOLD_POWER : Settings.Transfer.PICKUP_POWER);
                 break;
             case FEED:
                 motor.setPower(Settings.Transfer.FEED_POWER);
@@ -36,6 +72,11 @@ public final class Transfer {
                 motor.setPower(Settings.Transfer.OUT_POWER);
                 break;
         }
+    }
+
+    /** A ball is up at the closed trigger, so it's off and braking. */
+    public boolean hasBallAtTrigger() {
+        return ballAtTrigger;
     }
 
     public State getState() {

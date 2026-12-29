@@ -80,7 +80,7 @@ public final class Settings {
         /** The servo gate between the transfer and the shooter wheel. Blank if there isn't one. */
         public static String TRIGGER = "Trigger";
 
-        /** The shooter motor with the encoder plugged in. If only the other one's is, swap these two names. */
+        /** The first shooter motor. We go by its encoder. If that one doesn't work, the code goes by the helper's by itself. */
         public static String SHOOTER = "LeftShooter";
         public static boolean SHOOTER_REVERSED = false;
         /** A second motor turning the SAME wheel. Blank if there isn't one. */
@@ -180,11 +180,16 @@ public final class Settings {
     public static class Intake {
         public static double IN_POWER = 0.85;
         public static double OUT_POWER = -0.85;
+        /** Pushing out always empties the robot, so after this many seconds of it the count goes to 0. A shorter tap doesn't count. */
+        public static double PUSH_OUT_SECONDS = 0.12;
         /** After we feel the fourth ball, keep pulling until it's past the intake wheels, but never longer than this. */
         public static double FINISH_SECONDS = 0.4;
         /** After that: how long and how hard to push extras back out. */
         public static double SPIT_SECONDS = 0.35;
         public static double SPIT_POWER = -0.5;
+        /** Stuck: this many amps for this long. It pulls 1 with no ball and 3 when it's full. */
+        public static double JAM_AMPS = 4.5;
+        public static double JAM_SECONDS = 1.0;
     }
 
     /** Moves balls from the intake up into the shooter. */
@@ -196,6 +201,13 @@ public final class Settings {
          * nothing would hold them back from the wheel, so then the transfer stays off while picking up.)
          */
         public static double PICKUP_POWER = 1.0;
+        /**
+         * Power once the first ball is stuck at the closed trigger. Use only 0 (off, and the motor brakes) or 1 (keeps pushing,
+         * and drains the battery). At 0.3, on Dec 29, the hub stopped answering for up to 1.2 seconds at a time.
+         */
+        public static double HOLD_POWER = 0;
+        /** Stuck is more than this many amps. It pulls 2 when it's turning, and 11 when it's stuck. */
+        public static double STUCK_AMPS = 6;
         public static double OUT_POWER = -1.0;
         /** How long to keep feeding with no shot noticed before we decide the robot is empty. It waits twice this long if we
          * should have some and haven't felt one go yet. */
@@ -321,16 +333,16 @@ public final class Settings {
         /** Forgives small leftover errors this slowly. See ShotCounter.java. */
         public static double FORGIVE_SECONDS = 0.30;
 
-        /** A ball in the intake is when the intake slows by this fraction of its running speed. */
-        public static double INTAKE_DROP = 0.15;
-        public static double INTAKE_RISE = 0.07;
-        /** If the intake has no encoder wire we use its current instead. Amps above normal. */
-        public static double INTAKE_AMPS_DROP = 1.2;
-        public static double INTAKE_AMPS_RISE = 0.6;
+        /**
+         * Every ball makes the intake motor push harder for a moment. A bump of more than this many amps is a ball. On the real
+         * robot (Dec 29) nine balls made bumps of 0.45 and up, and 0.2 to 0.35 counted them all. "4 Count Intake" measures it.
+         */
+        public static double AMPS_PER_BALL = 0.30;
+        /** The amps it takes to speed the intake up by 1000 ticks per second, every second. From the real robot,
+         * Dec 29. See Intake.checkForBall(). */
+        public static double AMPS_TO_SPEED_UP = 0.18;
         /** Ignore this long after the intake starts, while it speeds up. */
-        public static double INTAKE_START_SECONDS = 0.35;
-        /** If starting up takes this many times longer than usual, a ball was already in the intake. 0 turns this off. */
-        public static double SLOW_START = 1.33;
+        public static double INTAKE_START_SECONDS = 0.40;
     }
 
     /** Facts about the BIOBUZZ field. For red. The code turns them around for blue. */
@@ -363,7 +375,7 @@ public final class Settings {
         /** When we shoot SECOND, wait this many seconds for our partner to tip the hive. Change it with the D-pad in INIT. */
         public static int WAIT_FOR_PARTNER = 8;
         /** Speed while picking up balls, in inches per second. */
-        public static double PICKUP_SPEED = 20;
+        public static double PICKUP_SPEED = 12;
         /** The four balls in our garden are in a line along the wall. Drive from the first x to the second x. */
         public static double GARDEN_Y = -61.0;
         public static double GARDEN_FROM_X = -38;

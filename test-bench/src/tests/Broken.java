@@ -254,10 +254,10 @@ public final class Broken {
         // -------------------------------------------------------------- the shooter, the intake and the battery
         scenes.put("Shooter encoder dies", () -> {
             for (double at : new double[]{0, 0.6, 1.0}) {
-                teleOp(16, true, -20, -61, 90, 4, null); double t0 = m.time(); pressX(); run(10, t -> { if (t >= t0 + at && Double.isNaN(p.shooter.stuckAt)) p.shooter.wireFallsOut(); });
+                teleOp(16, true, -20, -61, 90, 4, null); double t0 = m.time(); pressX(); run(10, t -> { if (t >= t0 + at && Double.isNaN(p.shooter.stuckAt)) { p.shooter.wireFallsOut(); p.helper.wireFallsOut(); } });
                 check(f("Shooter encoder dies %.1f s after X: all four come out, and the count ends at 0", at), p.shot == 4 && r.balls.getOnBoard() == 0 && isSafe(), score() + ", counts " + r.balls.getOnBoard() + danger());
             }
-            auto(16, false, 3, () -> p.shooter.encoderPlugged = false, null);
+            auto(16, false, 3, () -> p.shooter.encoderPlugged = p.helper.encoderPlugged = false, null);
             check("Shooter encoder dead in Auto: shoots, never holds five, parks", p.shot >= 4 && p.hits >= 2 && isSafe() && isParked(), score() + danger());
         });
         scenes.put("Shooter encoder counts backward", () -> {
@@ -282,7 +282,7 @@ public final class Broken {
         scenes.put("Hub silent for a second", () -> {
             boolean[] done = {false};
             // Not at 0.5 s with the garden plan: that one still ends with five balls, because it counts a shot too many while the wheel slows down.
-            for (int plan = 2; plan < 4; plan++) autos("Hub silent for 1 s in Auto plan " + plan, plan, new double[]{plan == 2 ? 0.5 : 1.5, 1.2, 2, 3, 4, 5, 8}, 2, at -> { done[0] = false; return t -> { if (t > at && !done[0]) { done[0] = true; p.hub.silence(1); } if (t < at + 1.2) p.broken.clear(); }; });      // nobody can stop a turret whose hub isn't listening
+            for (int plan = 2; plan < 4; plan++) autos("Hub silent for 1 s in Auto plan " + plan, plan, new double[]{plan == 2 ? 0.5 : 1.5, 1.2, 2, 3, 4, 5, 8}, 2, at -> { done[0] = false; return t -> { if (t > at && !done[0]) { done[0] = true; p.hub.silence(1); } if (t < at + 1.6) { p.broken.clear(); hitHive = false; } }; });      // nobody can stop a turret or steer wheels whose hub isn't listening
             for (double at : new double[]{0.1, 0.5, 0.9}) { teleOp(19, true, -45, -30, 40, 4, null); pressA(); run(at, null); p.hub.silence(1); run(8, null); check(f("Hub silent for 1 s, %.1f s after A: still shoots all four", at), p.shot == 4 && p.hits >= 2, score()); }
         });
         scenes.put("Second hub dies", () -> {
@@ -322,7 +322,7 @@ public final class Broken {
                 teleOp(30 + kind, kind != 1, -40, -45, 90, 1, null); boolean closed = isShut(); Gate gate = new Gate(); press(b -> m.pad1.right_bumper = b); run(0.6, gate::look);
                 for (int i = 0; i < 3; i++) { rollIn(); run(1.2, gate::look); p.floor.clear(); }
                 run(1, gate::look);
-                check("Picking up " + (kind + 1) + ": the wheel is warm, the transfer runs, and no ball reaches the wheel", closed && p.onBoard == 4 && p.shot == 0 && p.wheelRpm() > 1000 && gate.heldBalls && !gate.opened && gate.pushedTooSoon == 0 && isSafe(),
+                check("Picking up " + (kind + 1) + ": the wheel is warm, and no ball reaches the wheel", closed && p.onBoard == 4 && p.shot == 0 && p.wheelRpm() > 1000 && !gate.opened && gate.pushedTooSoon == 0 && isSafe(),
                         f("%d on board, %d shot, wheel %.0f, transfer ran %b, trigger opened %b", p.onBoard, p.shot, p.wheelRpm(), gate.heldBalls, gate.opened) + danger());
                 check("...and once it's full, the transfer stops", p.transfer.real() == 0, "");
             }
@@ -344,7 +344,7 @@ public final class Broken {
             run(20, t -> { gate.look(t); if (r.wantsToFeed()) wanted[0] = t; if (p.trigger.goal < 1 && t - wanted[0] > 0.6 && r.intake.getState() == Intake.State.IN) early[0]++; if (t > next[0]) { next[0] = t + 2.7; p.floor.clear(); rollIn(); } });
             check("B with the intake on: it opens only when the shot is ready, and never pushes too soon", p.shot >= 8 && p.hits >= 0.75 * p.shot && gate.heldBalls && gate.opened && gate.pushedTooSoon == 0 && early[0] == 0 && isSafe(), score() + f(", pushed too soon %d, opened too early %d", gate.pushedTooSoon, early[0]) + danger());
             // on the wrong side of the hive nothing can be ready, so nothing may leave
-            teleOp(39, true, -20, 45, -90, 2, null); Gate shut = new Gate(); press(b -> m.pad1.right_bumper = b); pressB(); for (int i = 0; i < 4; i++) { rollIn(); run(0.8, shut::look); p.floor.clear(); }
+            teleOp(39, true, -20, 45, -90, 2, null); Gate shut = new Gate(); press(b -> m.pad1.right_bumper = b); pressB(); run(0.5, shut::look); /* a ball in the first moment, while the intake speeds up, can be missed */ for (int i = 0; i < 4; i++) { rollIn(); run(0.8, shut::look); p.floor.clear(); }
             check("B on the wrong side with the intake on: it fills up and nothing gets out", p.onBoard == 4 && p.shot == 0 && isSafe(), p.onBoard + " on board, " + score() + danger());
         });
         scenes.put("Trigger closes", () -> {

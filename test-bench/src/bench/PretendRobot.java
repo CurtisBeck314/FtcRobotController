@@ -20,6 +20,9 @@ public final class PretendRobot implements World.Thing {
     public final Chassis chassis = new Chassis();
     public final HardwareMap map = new HardwareMap(null, null);
     public final GoBildaPinpointDriver pinpoint;
+    /** The intake can only take the next ball this long after the last one. The closest two on the real robot were 0.47 s apart. */ public double apart = Double.parseDouble(System.getProperty("apart", "0.35"));
+    public boolean partPowerSilencesHub = true; public int hubDrops = 0; private double quietAgain = -1;
+    public boolean transferStalls = true; private double atTrigger = Double.NaN;
     public final FakeMotor lf, lb, rf, rb, intake, transfer, shooter, helper, turret;
     /** The gate in front of the wheel, and the two servos that turn the turret on the real robot. */
     public final FakeServo trigger; public final FakeSpinningServo[] spinners = new FakeSpinningServo[2];
@@ -35,7 +38,7 @@ public final class PretendRobot implements World.Thing {
     public double turretLimit = Math.toRadians(100); public double turretGear = 5.592, turretLimitRight = Double.NaN, exitHeight = 15, exitForward = 4;
     /** Balls get past the trigger while it's further open than this. 1 is closed and 0.5 is open. */ public double gapStarts = 0.75;
     /** False if nobody ever built a trigger. Then nothing holds the balls back. */ public boolean hasTrigger = true;
-    /** How hard and how long a ball holds the intake back. */ public double ballNm = 0.45, ballSeconds = 0.12;
+    /** How hard and how long a ball holds the intake back. */ public double ballNm = 0.044, ballSeconds = 0.30; /** Like the real robot on Dec 29, 2026: each ball adds 0.45 to 0.75 amps for 0.3 s, a full robot rubs 1.8 amps more, and five get stuck. */ public double fullNm = 0.132, fiveNm = 0.37, shakeNm = 0.003; private double shake; private final List<double[]> drags = new ArrayList<>(); private final Random ballDice = new Random(7);
     /** How long a ball rubs on the wheel. Softer balls take longer. */ public double biteSeconds = 0.025;
 
     // ---- balls
@@ -64,7 +67,7 @@ public final class PretendRobot implements World.Thing {
         MotorSpec drive = MotorSpec.goBilda(13.7); FakeHub hd = layout == 2 ? hub2 : hub, hs = layout == 1 ? hub2 : hub;
         lf = new FakeMotor(hd, "lfm", drive, chassis.wheels[0], -1); lb = new FakeMotor(hd, "lbm", drive, chassis.wheels[1], -1);
         rf = new FakeMotor(hd, "rfm", drive, chassis.wheels[2], 1); rb = new FakeMotor(hd, "rbm", drive, chassis.wheels[3], 1);
-        intakeSpin = new FakeMotor.Spin(4e-4, 0.05, 0.0004); intake = new FakeMotor(hs, "Intake", MotorSpec.goBilda(5.2), intakeSpin, 1);
+        intakeSpin = new FakeMotor.Spin(4.2e-4, 0.05, 0.0004); intake = new FakeMotor(hs, "Intake", MotorSpec.goBilda(5.2), intakeSpin, 1);
         transferSpin = new FakeMotor.Spin(3e-4, 0.05, 0.0004); transfer = new FakeMotor(hs, "Transfer", MotorSpec.goBilda(5.2), transferSpin, 1);
         wheel = new FakeMotor.Spin(5e-4, 0.01, 2.0e-5); MotorSpec bare = MotorSpec.goBilda(1);
         helper = new FakeMotor(hs, "RightShooter", bare, wheel, 1); helper.drivesLoad = false;
@@ -112,14 +115,22 @@ public final class PretendRobot implements World.Thing {
         if (in > 0.4) for (Iterator<double[]> i = floor.iterator(); i.hasNext();) {
             double[] b = i.next(); double dx = b[0] - chassis.x, dy = b[1] - chassis.y;
             double fwd = dx * Math.cos(chassis.h) + dy * Math.sin(chassis.h), left = -dx * Math.sin(chassis.h) + dy * Math.cos(chassis.h);
-            if (fwd > 7 && fwd < 11.5 && Math.abs(left) < 8.5 && t > intakeDragUntil + 0.05) {
-                i.remove(); onBoard++; pickedUp++; kinds.add(b.length > 2 ? b[2] : 1.0); intakeDragUntil = t + ballSeconds; mostOnBoard = Math.max(mostOnBoard, onBoard);
+            if (fwd > 7 && fwd < 11.5 && Math.abs(left) < 8.5 && t > intakeDragUntil) {
+                i.remove(); onBoard++; pickedUp++; kinds.add(b.length > 2 ? b[2] : 1.0); intakeDragUntil = t + apart; drags.add(new double[]{t + ballSeconds, ballNm * (0.75 + 0.5 * ballDice.nextDouble())}); mostOnBoard = Math.max(mostOnBoard, onBoard);
                 if (onBoard > 4) { timesOverFour++; overAt.add(t); }
             }
         }
         // running backwards pushes a fifth ball back out
         if (intakeSpin.w < -8 && onBoard > 4) { onBoard--; floor.add(new double[]{chassis.x + 18 * Math.cos(chassis.h), chassis.y + 18 * Math.sin(chassis.h)}); }
-        intakeSpin.extraNm = t < intakeDragUntil ? ballNm : 0;
+        shake += -shake * dt / 0.02 + shakeNm * Math.sqrt(2 * dt / 0.02) * ballDice.nextGaussian(); drags.removeIf(d -> t > d[0]); double held = 0; for (double[] d : drags) held += d[1]; intakeSpin.extraNm = Math.max(-0.02, held + shake + (onBoard >= 5 ? fiveNm : onBoard == 4 ? fullNm : 0));
+
+        // a ball that's up at the closed trigger stops the transfer (the real robot, Dec 29)
+        if (onBoard == 0) atTrigger = Double.NaN; else if (Double.isNaN(atTrigger)) atTrigger = t + 0.3;
+        if (transferStalls && t > atTrigger && !isGateOpen() && transferSpin.w > 0) {
+            transferSpin.w = 0;
+            // The real robot, Dec 29: stuck at part power, the hub stops answering for 0.25 to 1.2 s at a time. At full power or off it doesn't.
+            double stuckPower = Math.abs(transfer.real()); if (partPowerSilencesHub && stuckPower > 0.01 && stuckPower < 0.98 && t > quietAgain) { transfer.hub.silence(0.25); quietAgain = t + 0.3; hubDrops++; }
+        }
 
         // feed: the transfer pushes balls into the wheel, no matter what the code meant. Unless the trigger is in the way.
         double feed = isGateOpen() ? transferSpin.w / 100 : 0;       // about 1 at full speed

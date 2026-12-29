@@ -26,8 +26,8 @@ import org.firstinspires.ftc.teamcode.robot.Robot;
  * Do the A part three or more times. Like "3 Count Shots", it replays the recording with lots of
  * numbers and keeps the middle of the ones that counted right.
  *
- * It uses the intake's encoder if it's plugged in, and the motor's current if not. Plugging in the encoder
- * wire is better. The current is noisier and takes longer to read.
+ * It measures how hard the balls push back, in amps. That works best with the intake's encoder wire plugged in. Without
+ * it, driving hard can look like a ball. See Intake.checkForBall().
  */
 @TeleOp(name = "4 Count Intake", group = "2 Tests")
 public class CountIntake extends OpMode {
@@ -43,23 +43,22 @@ public class CountIntake extends OpMode {
     private int countedBefore;
     private String result = "";
 
-    // The recording: how much slower than normal the intake was (or how many amps above normal), every loop
-    private final double[] dips = new double[MOST_LOOPS];
+    // The recording: how hard the balls pushed back, and how long each loop took
+    private final double[] pushes = new double[MOST_LOOPS];
+    private final double[] times = new double[MOST_LOOPS];
     private int loops;
-    private boolean usedCurrent;
-    private double biggestDip;
+    private double biggestBump;
 
     private final int[] right = new int[TRIES];
     private final boolean[] rightThisRound = new boolean[TRIES];
     private int rounds;
     private boolean canForget;              // there's a last round, and it hasn't been forgotten yet
-    private double[] numbersBefore;         // the four counting numbers before this program changed them
+    private double numberBefore;            // the counting number before this program changed it
 
     @Override
     public void init() {
         robot = new Robot(hardwareMap, "Count Intake");
-        numbersBefore = new double[]{Settings.Counting.INTAKE_DROP, Settings.Counting.INTAKE_RISE,
-                Settings.Counting.INTAKE_AMPS_DROP, Settings.Counting.INTAKE_AMPS_RISE};
+        numberBefore = Settings.Counting.AMPS_PER_BALL;
         robot.balls.setOnBoard(0);
         telemetry.setMsTransmissionInterval(100);
     }
@@ -92,7 +91,7 @@ public class CountIntake extends OpMode {
                 if (y) forgetRound();
                 if (a) {
                     loops = 0;
-                    biggestDip = 0;
+                    biggestBump = 0;
                     countedBefore = robot.balls.getTakenIn();
                     goTo(Step.RECORD);
                 } else if (x) {
@@ -124,15 +123,15 @@ public class CountIntake extends OpMode {
     }
 
     private void record() {
-        if (loops == MOST_LOOPS || inStep.seconds() < Settings.Counting.INTAKE_START_SECONDS + 0.05) return;
-        dips[loops++] = robot.intake.getDip();
-        biggestDip = Math.max(biggestDip, robot.intake.getDip());
-        usedCurrent = robot.intake.isUsingCurrent();
+        if (loops == MOST_LOOPS || inStep.seconds() < Settings.Counting.INTAKE_START_SECONDS + 0.02) return;
+        pushes[loops] = robot.intake.getPush();
+        times[loops++] = inStep.seconds();
+        biggestBump = Math.max(biggestBump, robot.intake.getBump());
     }
 
-    /** The numbers to try. For speed: 4% to 43% slower. For current: 0.2 to 8 amps more. */
+    /** The numbers to try: 0.1 to 2 amps. */
     private double tryNumber(int i) {
-        return usedCurrent ? 0.2 * (i + 1) : 0.04 + 0.01 * i;
+        return 0.1 + 0.05 * i;
     }
 
     private void finishRound() {
@@ -146,10 +145,10 @@ public class CountIntake extends OpMode {
         result = "You fed it " + feeding + ", it counted " + counted + ".\n" + pickMiddle();
     }
 
-    /** Run the counter again on the recording, as if the drop to look for had been this much. */
-    private int replay(double drop) {
+    /** Run the counter again on the recording, as if this was the number. */
+    private int replay(double ampsPerBall) {
         BallCounter counter = new BallCounter();
-        for (int i = 0; i < loops; i++) counter.update(-dips[i], drop, drop / 2);
+        for (int i = 1; i < loops; i++) counter.update(pushes[i], ampsPerBall, times[i] - times[i - 1]);
         return counter.getCount();
     }
 
@@ -171,13 +170,10 @@ public class CountIntake extends OpMode {
         double low = tryNumber(bestStart);
         double high = tryNumber(bestStart + bestLength - 1);
         double middle = Math.sqrt(low * high);
-        // Driving hard slows the intake too, by up to 13%. Don't go lower than that, unless the balls are really that soft.
-        if (!usedCurrent) middle = Math.max(middle, Math.min(0.13, 0.65 * high));
-        Measured.put(usedCurrent ? "Counting.INTAKE_AMPS_DROP" : "Counting.INTAKE_DROP", middle);
-        Measured.put(usedCurrent ? "Counting.INTAKE_AMPS_RISE" : "Counting.INTAKE_RISE", middle / 2);
+        Measured.put("Counting.AMPS_PER_BALL", middle);
         Measured.save();
-        return String.format(java.util.Locale.US, "Anything from %.2f to %.2f gets %d of %d rounds right.\n%s = %.3f (saved)",
-                low, high, best, rounds, usedCurrent ? "INTAKE_AMPS_DROP" : "INTAKE_DROP", middle);
+        return String.format(java.util.Locale.US, "Anything from %.2f to %.2f gets %d of %d rounds right.\nAMPS_PER_BALL = %.2f (saved)",
+                low, high, best, rounds, middle);
     }
 
     private void forgetRound() {
@@ -188,11 +184,8 @@ public class CountIntake extends OpMode {
             rightThisRound[i] = false;
         }
         rounds--;
-        // Back to how it was. pickMiddle() saves new ones if the other rounds have some.
-        Measured.put("Counting.INTAKE_DROP", numbersBefore[0]);
-        Measured.put("Counting.INTAKE_RISE", numbersBefore[1]);
-        Measured.put("Counting.INTAKE_AMPS_DROP", numbersBefore[2]);
-        Measured.put("Counting.INTAKE_AMPS_RISE", numbersBefore[3]);
+        // Back to how it was. pickMiddle() saves a new one if the other rounds have some.
+        Measured.put("Counting.AMPS_PER_BALL", numberBefore);
         Measured.save();
         result = "Forgot that round. " + (rounds > 0 ? pickMiddle() : "");
     }
@@ -219,9 +212,8 @@ public class CountIntake extends OpMode {
         }
         if (!result.isEmpty()) telemetry.addLine(result);
         telemetry.addData("Rounds", rounds + (rounds < 3 ? "   (do at least 3)" : ""));
-        telemetry.addData("Feels like", robot.intake.isUsingCurrent()
-                ? String.format(java.util.Locale.US, "%.1f amps above normal, most %.1f   (no encoder, so using current)", robot.intake.getDip(), biggestDip)
-                : String.format(java.util.Locale.US, "%.0f%% slower than normal, most %.0f%%", robot.intake.getDip() * 100, biggestDip * 100));
+        telemetry.addData("Last bump", "%.2f amps, biggest %.2f. A ball is more than %.2f%s", robot.intake.getBump(), biggestBump,
+                Settings.Counting.AMPS_PER_BALL, robot.intake.hasNoEncoder() ? "   (no encoder wire)" : "");
         robot.showWarnings(telemetry);
     }
 

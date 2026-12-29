@@ -322,8 +322,9 @@ public class MainTeleOp extends OpMode {
         else if (intakeOn) robot.askIntake(Intake.Ask.IN);
         else robot.askIntake(Intake.Ask.OFF);
 
+        // The left bumper always pushes every ball out, so then it's empty.
         if (!leftHeld) outHeld.reset();
-        else if (outHeld.seconds() > 1.5) robot.balls.setOnBoard(0);
+        else if (outHeld.seconds() > Settings.Intake.PUSH_OUT_SECONDS) robot.balls.setOnBoard(0);
     }
 
     private void shootTask() {

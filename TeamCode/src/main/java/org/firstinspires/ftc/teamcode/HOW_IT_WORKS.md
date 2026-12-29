@@ -69,7 +69,7 @@ Autonomous is a list of steps. `planSteps()` in `MainAuto.java` is the part to r
 
 The trigger is a servo gate in front of the shooter wheel. No button moves it. `Robot.act()` does it by itself:
 
-- **Picking up:** closed. The transfer runs along with the intake and pushes the balls up against it.
+- **Picking up:** closed. The transfer runs until the first ball is up against it. Then the transfer turns off and brakes, and the intake pushes the other balls in behind it. (Left on, the stuck motor pulled 11 amps. At 0.3 power it made the Expansion Hub stop answering and the whole robot froze, so `HOLD_POWER` is only ever 0 or 1.)
 - **Shooting:** it opens as soon as you ask to shoot, and stays open until the shooting stops. While the intake is pulling balls in, it waits until the shot is ready, because otherwise they'd run right into the wheel.
 - **Feeding waits for it.** A servo can't say where it is, so the transfer waits `Settings.Trigger.SECONDS` after telling it to open. If balls bump into it, raise that number.
 - **If the robot can't find the servo,** there's a warning, and the transfer stays off while picking up. Everything else still works.
@@ -77,7 +77,10 @@ The trigger is a servo gate in front of the shooter wheel. No button moves it. `
 ## How it knows things without extra sensors
 
 - **Shot count.** Each ball takes about the same bite of speed out of the shooter wheel (`RPM_PER_BALL`). `WheelSpeed` works out how fast the wheel should be going from the power we gave it, and adds up the speed that went missing. `ShotCounter` counts one ball for each bite.
-- **Intake count.** The intake motor slows down when a ball goes through. `BallCounter` counts that. If the intake takes longer than usual to start up, a ball was already in it.
+- **Intake count.** The intake motor has to push harder when a ball goes through, so it pulls more amps. `BallCounter` counts those bumps, and anything over `AMPS_PER_BALL` is a ball. Speeding up takes amps too, so the encoder tells us how much of it was that, and `Intake` takes it off. A stuck intake (`JAM_AMPS` for a second) stops until you let go of the bumper, and the screen says INTAKE JAMMED.
+- **Balls pushed back out.** The left bumper always empties the robot, so after `PUSH_OUT_SECONDS` the count goes to 0. A shorter tap doesn't change it.
+- **When a hub doesn't answer,** it hands us zeros. A 0 would look like a stopped motor, so nothing counts until the real numbers are back.
+- **The shooter's speed** comes from the encoder on `Names.SHOOTER`. If that one isn't counting, the code switches to the other shooter motor's by itself and says so on the screen.
 - **Balls on board.** Pickups minus shots. We trust the shot count more. If the robot feeds for `EMPTY_SECONDS` (twice that if it should have some and hasn't felt one go) and nothing comes out, it knows it's empty, and that fixes any mistake.
 - **Which end of the hive is up.** `HiveTracker` starts with the end the game starts with, and drivers tell it when that changes. It can't see our partner's shots. A and X also work it out from which side of the hive the robot is on.
 - **How fast the wheel can slow down.** At part power the motor can push the wheel, but it can't hold it back. So a wheel that's too fast has to roll down by itself. `COAST` is how fast it does that.
