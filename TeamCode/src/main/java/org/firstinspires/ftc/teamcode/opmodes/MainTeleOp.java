@@ -144,7 +144,8 @@ public class MainTeleOp extends OpMode {
     @Override
     public void loop() {
         robot.look();
-        if (!gamepad1.atRest() || gamepad1.right_bumper || mode != Mode.DRIVE) driverStarted = true;
+        // A stick that nobody touches can still read a tiny bit, so tiny pushes don't count.
+        if (stickPush() > Settings.Drive.DEADZONE || gamepad1.right_trigger > 0.1 || gamepad1.right_bumper || mode != Mode.DRIVE) driverStarted = true;
 
         modeTask();
         helperButtonsTask();
@@ -189,7 +190,7 @@ public class MainTeleOp extends OpMode {
             if (b) pressMode(Mode.MOVING);
             if (x) pressMode(Mode.HOLD);
         }
-        double push = Math.max(Math.hypot(Sticks.forward(gamepad1), Sticks.left(gamepad1)), Math.abs(Sticks.turn(gamepad1)));
+        double push = stickPush();
         // A stick gets clicked by accident when you push it hard, so a click only counts when you aren't pushing.
         if (park && push < Settings.Drive.TAKE_BACK) pressMode(Mode.PARK);
 
@@ -201,6 +202,11 @@ public class MainTeleOp extends OpMode {
         // Out of balls: give control back. MOVING stays on, because you're picking up more.
         if (robot.shooting.isDone() && mode != Mode.MOVING) setMode(Mode.DRIVE);
         robot.now.mode = mode.name();
+    }
+
+    /** How hard the driver is pushing, from 0 to 1. The stick that's pushed the most counts. */
+    private double stickPush() {
+        return Math.max(Math.hypot(Sticks.forward(gamepad1), Sticks.left(gamepad1)), Math.abs(Sticks.turn(gamepad1)));
     }
 
     private void pressMode(Mode pressed) {

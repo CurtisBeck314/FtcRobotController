@@ -117,7 +117,7 @@ public final class Position {
         boolean blinked = pose.distanceTo(ZERO) < 3 && remembered.distanceTo(ZERO) > 10;
         if (!answered || blinked) {
             moveTo(remembered);
-        } else if (pose.distanceTo(remembered) > 36 || Math.abs(Pose.wrap(pose.heading - remembered.heading)) > Math.toRadians(45)) {
+        } else if (pose.distanceTo(remembered) > 12 || Math.abs(Pose.wrap(pose.heading - remembered.heading)) > Math.toRadians(45)) {
             forget("Somebody moved the robot, or another program ran.");
             return false;
         }

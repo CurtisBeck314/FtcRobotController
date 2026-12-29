@@ -11,6 +11,7 @@ import org.firstinspires.ftc.teamcode.aim.ShotTable;
 import org.firstinspires.ftc.teamcode.aim.ShotTuner;
 import org.firstinspires.ftc.teamcode.robot.Measured;
 import org.firstinspires.ftc.teamcode.robot.Robot;
+import org.firstinspires.ftc.teamcode.robot.Sticks;
 import org.firstinspires.ftc.teamcode.shared.Alliance;
 import org.firstinspires.ftc.teamcode.shared.HiveSide;
 import org.firstinspires.ftc.teamcode.shared.Pose;
@@ -27,9 +28,10 @@ import org.firstinspires.ftc.teamcode.shared.Pose;
  *                         D-pad left = don't count that one
  *        LONG means it hit the top edge or the back, or went over. SHORT means it hit the front edge
  *        or fell in front. If it missed to the left or right, don't count it.
- *   4. After 6 balls, back the robot into the corner until BOTH back corners touch the walls, so the front points
- *      out at the hive. Press Y and shoot 6 more. (With a turret motor, keep the back flat on the wall instead and slide
- *      into the corner. The turret turns toward the hive by itself. Left bumper says which side the hive is on.)
+ *   4. After 6 balls, press Y and drive to our corner on the same wall (the sticks drive slowly between shots). Back
+ *      into it until BOTH back corners touch the walls, so the front points out at the hive. Shoot 6 more.
+ *      (With a turret motor, keep the back flat on the wall instead and slide into the corner. The turret turns toward
+ *      the hive by itself. Left bumper says which side the hive is on.)
  *   5. START saves it. It won't save until both places are done, because one place can't tell a
  *      fast low shot from a slow high one.
  *
@@ -102,6 +104,10 @@ public class TuneShots extends OpMode {
         robot.setFeedSoon(step == Step.SPIN_UP);    // so the trigger is already open when we start feeding
         robot.setFeedAnyway(step == Step.SHOOT);
         robot.turret.setTarget(turretAngle() + Math.toRadians(Settings.Turret.TRIM_DEGREES), 0);
+
+        // The sticks drive slowly, but only between shots. So you can go to the next place without stopping the program.
+        if (step == Step.SET_UP) robot.drivePowers(0.4 * Sticks.forward(gamepad1), 0.4 * Sticks.left(gamepad1), 0.4 * Sticks.turn(gamepad1));
+        else robot.drivePowers(0, 0, 0);
 
         switch (step) {
             case SET_UP:
@@ -295,7 +301,7 @@ public class TuneShots extends OpMode {
     private void show() {
         switch (step) {
             case SET_UP:
-                telemetry.addLine("A = shoot one ball.   Y = next place.   START = save.");
+                telemetry.addLine("A = shoot one ball.   Y = next place.   START = save.   The sticks drive slowly.");
                 telemetry.addLine(whereToStand());
                 telemetry.addData("Balls", "close %d of %d, far %d of %d", near, BALLS_EACH, far, BALLS_EACH);
                 break;
@@ -322,7 +328,7 @@ public class TuneShots extends OpMode {
                 return "CORNER: back flat on the same wall, side against our side wall. The hive is on the robot's "
                         + (hiveOnRight ? "RIGHT" : "LEFT") + " (left bumper changes it).";
             case DIAGONAL:
-                return "CORNER: back into it until BOTH back corners touch the walls, so the front points out at the hive.";
+                return "CORNER: our corner on the same wall. Back in until BOTH back corners touch the walls, so the front points out at the hive.";
             default:
                 return String.format(java.util.Locale.US, "PRACTICE STAND: face the opening. Middle of the turret to the middle "
                         + "of the opening: %.0f inches along the floor (triggers change it).", standDistance);

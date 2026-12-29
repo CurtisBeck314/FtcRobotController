@@ -130,7 +130,8 @@ public final class Intake {
             return counter.update(-dip, Settings.Counting.INTAKE_AMPS_DROP, Settings.Counting.INTAKE_AMPS_RISE);
         }
         if (normalSpeed < at12) normalSpeed = at12;             // it was still speeding up
-        else if (!counter.isBallPassing()) normalSpeed += (at12 - normalSpeed) * Math.min(1, dt / 1.0);
+        // Between two balls it's still slowed down. That isn't normal, so don't learn from it.
+        else if (!counter.isBallPassing() && at12 > 0.85 * normalSpeed) normalSpeed += (at12 - normalSpeed) * Math.min(1, dt / 1.0);
         slowFor = counter.isBallPassing() ? slowFor + dt : 0;
         if (slowFor > 1.0 && at12 > 0.6 * normalSpeed) {
             // No ball takes that long. The intake just runs slower than it used to, so this is normal now. Without this,

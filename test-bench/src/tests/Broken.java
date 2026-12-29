@@ -215,9 +215,9 @@ public final class Broken {
         scenes.put("Rolled by hand between Auto and TeleOp", () -> {
             for (boolean red : new boolean[]{true, false}) {
                 auto(12, red, 2, null, null); double x = p.chassis.x, y = p.chassis.y, h = p.chassis.h; p.broken.clear();
-                for (int i = 1; i <= 100; i++) { p.chassis.x = x + (red ? 0.3 : -0.3) * i; p.chassis.y = y + 0.1 * i; p.chassis.h = h + 0.005 * i; p.world.advance(0.03); }
+                for (int i = 1; i <= 100; i++) { p.chassis.x = x + (red ? 0.08 : -0.08) * i; p.chassis.y = y + 0.05 * i; p.chassis.h = h + 0.005 * i; p.world.advance(0.03); }
                 begin(new MainTeleOp()); run(0.3, null); double off = Math.hypot(r.now.pose.x - p.chassis.x, r.now.pose.y - p.chassis.y);
-                check((red ? "Red" : "Blue") + ", rolled 32 in by hand between Auto and TeleOp: still knows where it is", r.now.poseGood && off < 2, f("off by %.1f in", off));
+                check((red ? "Red" : "Blue") + ", rolled 9 in by hand between Auto and TeleOp: still knows where it is", r.now.poseGood && off < 2, f("off by %.1f in", off));
             }
         });
 
