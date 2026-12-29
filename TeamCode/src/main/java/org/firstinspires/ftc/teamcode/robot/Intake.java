@@ -29,6 +29,7 @@ public final class Intake {
     private final ElapsedTime sinceFull = new ElapsedTime();
     private final ElapsedTime sinceEncoderMoved = new ElapsedTime();
     private final ElapsedTime stuckTime = new ElapsedTime();
+    private final ElapsedTime sinceBatteryJumped = new ElapsedTime();
 
     private State state = State.OFF;
     private boolean jammed;         // it got stuck, so it rests until the driver lets go
@@ -38,24 +39,22 @@ public final class Intake {
     private double amps;
     private double slowAmps;
     private double slowSpeed;
+    private double slowVolts = 12;
     private double push;            // how hard the balls push back, in amps
-    private double normalPush;      // the same with no ball in it. 0 until we've seen it run
-    private boolean startedUp;      // true once it's done starting
     private boolean startOver;      // forget the old numbers
 
     public Intake(HardwareMap hardwareMap, List<String> problems) {
         motor = new Motor(hardwareMap, Settings.Names.INTAKE, Settings.Names.INTAKE_REVERSED, false, problems);
-        // What the last program learned about our own intake is still true.
-        normalPush = MatchMemory.intakeNormalPush;
     }
 
     /** Call once per loop. full is true when we already hold four. */
     public void update(Ask ask, boolean full) {
         State next = state;
-        // We count a ball when it's halfway under the intake wheels. So keep pulling until it's past them. If we stopped or
-        // spat right away, we'd push ball four back out.
+        // CountCheck only counts ball four once it's all the way in and rubbing. But a bump gets counted when the ball is only
+        // halfway under the intake wheels. So then keep pulling until it's past them, or ball four could fall back out.
         if (!full) sinceFull.reset();
-        boolean lastOneIsIn = !counter.isBallPassing() || sinceFull.seconds() > Settings.Intake.FINISH_SECONDS;
+        boolean lastOneIsIn = push > Settings.Counting.FULL_AMPS || !counter.isBallPassing()
+                || sinceFull.seconds() > Settings.Intake.FINISH_SECONDS;
         boolean stopForFull = full && Settings.Switches.STOP_AT_FOUR && (lastOneIsIn || state != State.IN);
         switch (ask) {
             case OUT:
@@ -85,7 +84,6 @@ public final class Intake {
             state = next;
             inState.reset();
             settling.reset();
-            startedUp = false;
             counter.restart();
         }
         switch (state) {
@@ -111,8 +109,13 @@ public final class Intake {
      * then the intake slows down and speeds up again with no ball there. The encoder tells us how much of the amps that
      * was. Take it off, and what's left is the balls. With no encoder wire the speed is 0, so nothing gets taken off, and
      * then hard driving can look like a ball.
+     *
+     * When the wheels start or stop hard, the battery jumps, and that still makes small bumps. So then it takes a bump twice
+     * as big. If that misses a ball, CountCheck finds it.
      */
-    public boolean checkForBall(double dt) {
+    public boolean checkForBall(double dt, double volts) {
+        slowVolts += (volts - slowVolts) * dt / (dt + 0.15);
+        if (Math.abs(volts - slowVolts) > Settings.Counting.BATTERY_JUMP) sinceBatteryJumped.reset();
         double ticks = motor.getTicks();
         if (ticks != lastTicks || state != State.IN) sinceEncoderMoved.reset();
         if (ticks != lastTicks) noEncoder = false;
@@ -124,28 +127,31 @@ public final class Intake {
             speed = slowSpeed = Math.abs(motor.getTicksPerSecond());
             amps = slowAmps = state == State.IN ? motor.getAmps() : 0;
         }
-        // Smooth out the shaking.
+        // Smooth out the shaking. The hub tells us the speed 0.03 seconds later than the amps, so the amps get smoothed more to
+        // line them up again.
         speed += (Math.abs(motor.getTicksPerSecond()) - speed) * dt / (dt + 0.02);
-        amps += ((state == State.IN ? motor.getAmps() : 0) - amps) * dt / (dt + 0.02);
-        slowAmps += (amps - slowAmps) * dt / (dt + 0.04);
-        slowSpeed += (speed - slowSpeed) * dt / (dt + 0.04);
-        double speedingUp = (speed - slowSpeed) / 0.04;
+        amps += ((state == State.IN ? motor.getAmps() : 0) - amps) * dt / (dt + 0.05);
+        slowAmps += (amps - slowAmps) * dt / (dt + 0.06);
+        slowSpeed += (speed - slowSpeed) * dt / (dt + 0.06);
+        double speedingUp = (speed - slowSpeed) / 0.06;
         push = slowAmps - Settings.Counting.AMPS_TO_SPEED_UP * speedingUp / 1000;
 
         // Every motor pulls a lot while it's starting, so that part doesn't count.
-        if (state != State.IN || settling.seconds() < Settings.Counting.INTAKE_START_SECONDS) return false;
-        if (!startedUp) {
-            startedUp = true;
-            // Was a ball already sitting there when it started? Then it's pushing harder than it normally does.
-            if (normalPush > 0 && push - normalPush > Settings.Counting.AMPS_PER_BALL) {
-                counter.startWithBall(push);
-                return true;
-            }
-        }
-        boolean ball = counter.update(push, Settings.Counting.AMPS_PER_BALL, dt);
-        if (!counter.isBallPassing()) normalPush += (push - normalPush) * (normalPush == 0 ? 1 : Math.min(1, dt));
-        MatchMemory.intakeNormalPush = normalPush;
-        return ball;
+        if (!isSettled()) return false;
+        double line = Settings.Counting.AMPS_PER_BALL * (sinceBatteryJumped.seconds() < 0.3 ? 2 : 1);
+        return counter.update(push, line, dt);
+    }
+
+    private boolean isSettled() {
+        return state == State.IN && settling.seconds() > Settings.Counting.INTAKE_START_SECONDS;
+    }
+
+    /**
+     * It's pulling in and done speeding up, so getPush() means something. That takes 0.25 seconds. With no encoder wire we
+     * can't tell how much of the amps was for speeding up, so wait longer.
+     */
+    public boolean isUpToSpeed() {
+        return state == State.IN && settling.seconds() > (noEncoder ? 0.6 : 0.25);
     }
 
     /** Start looking again, once the numbers have settled. */

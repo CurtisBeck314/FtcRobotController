@@ -38,7 +38,7 @@ public final class PretendRobot implements World.Thing {
     public double turretLimit = Math.toRadians(100); public double turretGear = 5.592, turretLimitRight = Double.NaN, exitHeight = 15, exitForward = 4;
     /** Balls get past the trigger while it's further open than this. 1 is closed and 0.5 is open. */ public double gapStarts = 0.75;
     /** False if nobody ever built a trigger. Then nothing holds the balls back. */ public boolean hasTrigger = true;
-    /** How hard and how long a ball holds the intake back. */ public double ballNm = 0.044, ballSeconds = 0.30; /** Like the real robot on Dec 29, 2026: each ball adds 0.45 to 0.75 amps for 0.3 s, a full robot rubs 1.8 amps more, and five get stuck. */ public double fullNm = 0.132, fiveNm = 0.37, shakeNm = 0.003; private double shake; private final List<double[]> drags = new ArrayList<>(); private final Random ballDice = new Random(7);
+    /** How hard and how long a ball holds the intake back. */ public double ballNm = 0.044, ballSeconds = 0.30; /** Like the real robot on Dec 29, 2026: each ball adds 0.45 to 0.75 amps for 0.3 s, three rub 2.4 amps more, four rub 4.8 more, and five get stuck. */ public double threeNm = 0.176, fullNm = 0.352, fiveNm = 0.7, shakeNm = 0.003; private double shake; private final List<double[]> drags = new ArrayList<>(); private final Random ballDice = new Random(7);
     /** How long a ball rubs on the wheel. Softer balls take longer. */ public double biteSeconds = 0.025;
 
     // ---- balls
@@ -122,7 +122,7 @@ public final class PretendRobot implements World.Thing {
         }
         // running backwards pushes a fifth ball back out
         if (intakeSpin.w < -8 && onBoard > 4) { onBoard--; floor.add(new double[]{chassis.x + 18 * Math.cos(chassis.h), chassis.y + 18 * Math.sin(chassis.h)}); }
-        shake += -shake * dt / 0.02 + shakeNm * Math.sqrt(2 * dt / 0.02) * ballDice.nextGaussian(); drags.removeIf(d -> t > d[0]); double held = 0; for (double[] d : drags) held += d[1]; intakeSpin.extraNm = Math.max(-0.02, held + shake + (onBoard >= 5 ? fiveNm : onBoard == 4 ? fullNm : 0));
+        shake += -shake * dt / 0.02 + shakeNm * Math.sqrt(2 * dt / 0.02) * ballDice.nextGaussian(); drags.removeIf(d -> t > d[0]); double held = 0; for (double[] d : drags) held += d[1]; intakeSpin.extraNm = Math.max(-0.02, held + shake + (onBoard >= 5 ? fiveNm : onBoard == 4 ? fullNm : onBoard == 3 ? threeNm : 0));
 
         // a ball that's up at the closed trigger stops the transfer (the real robot, Dec 29)
         if (onBoard == 0) atTrigger = Double.NaN; else if (Double.isNaN(atTrigger)) atTrigger = t + 0.3;

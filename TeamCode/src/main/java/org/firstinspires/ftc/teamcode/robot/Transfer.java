@@ -74,6 +74,11 @@ public final class Transfer {
         }
     }
 
+    /** It's running, the trigger is closed, and no ball is stopping it. */
+    public boolean isSpinningFreely() {
+        return state == State.PICKUP && !ballAtTrigger && amps > 0.5 && amps < Settings.Transfer.STUCK_AMPS;
+    }
+
     /** A ball is up at the closed trigger, so it's off and braking. */
     public boolean hasBallAtTrigger() {
         return ballAtTrigger;

@@ -90,16 +90,6 @@ public final class BallCounter {
         bump = 0;
     }
 
-    /** A ball is going through right now, and it isn't counted yet, because it was there before we started looking. */
-    public void startWithBall(double push) {
-        started = true;
-        inBump = true;
-        counted = true;
-        startOver(push);
-        sinceBall = 0;
-        count++;
-    }
-
     public int getCount() {
         return count;
     }

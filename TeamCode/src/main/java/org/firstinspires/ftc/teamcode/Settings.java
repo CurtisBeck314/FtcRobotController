@@ -43,8 +43,11 @@ public final class Settings {
         public static boolean AUTO_DRIVE = true;
         /** Stop the intake when we have four balls. */
         public static boolean STOP_AT_FOUR = true;
-        /** Run the intake backwards for a moment after the fourth ball, to push out a fifth. */
-        public static boolean SPIT_EXTRAS = true;
+        /** Run the intake backwards for a moment after the fourth ball, to push out a fifth. It's off because balls three and
+         * four rub on the intake wheels, so it could push ball four out too. Try it with "4 Count Intake" first. */
+        public static boolean SPIT_EXTRAS = false;
+        /** Count by how hard the motors work, not only by bumps. See CountCheck.java. */
+        public static boolean COUNT_CHECK = true;
         /** Keep the shooter spinning while we hold balls, so shots start sooner. Part speed with 1 to 3, full speed with 4. */
         public static boolean KEEP_WARM = true;
         /** Steer by the field instead of by the robot: pushing the stick away from you always drives away from you.
@@ -182,12 +185,12 @@ public final class Settings {
         public static double OUT_POWER = -0.85;
         /** Pushing out always empties the robot, so after this many seconds of it the count goes to 0. A shorter tap doesn't count. */
         public static double PUSH_OUT_SECONDS = 0.12;
-        /** After we feel the fourth ball, keep pulling until it's past the intake wheels, but never longer than this. */
+        /** If we only felt ball four's bump, keep pulling until it's past the intake wheels, but never longer than this. */
         public static double FINISH_SECONDS = 0.4;
         /** After that: how long and how hard to push extras back out. */
         public static double SPIT_SECONDS = 0.35;
         public static double SPIT_POWER = -0.5;
-        /** Stuck: this many amps for this long. It pulls 1 with no ball and 3 when it's full. */
+        /** Stuck: this many amps for this long. It pulls 1 with no ball and 6 with four, but at four it stops first. */
         public static double JAM_AMPS = 4.5;
         public static double JAM_SECONDS = 1.0;
     }
@@ -208,6 +211,9 @@ public final class Settings {
         public static double HOLD_POWER = 0;
         /** Stuck is more than this many amps. It pulls 2 when it's turning, and 11 when it's stuck. */
         public static double STUCK_AMPS = 6;
+        /** Ball one gets from the intake up to the trigger in about 0.2 seconds. If the transfer still spins freely after this
+         * long, there wasn't a ball. */
+        public static double REACHES_TRIGGER_SECONDS = 0.7;
         public static double OUT_POWER = -1.0;
         /** How long to keep feeding with no shot noticed before we decide the robot is empty. It waits twice this long if we
          * should have some and haven't felt one go yet. */
@@ -340,9 +346,17 @@ public final class Settings {
         public static double AMPS_PER_BALL = 0.30;
         /** The amps it takes to speed the intake up by 1000 ticks per second, every second. From the real robot,
          * Dec 29. See Intake.checkForBall(). */
-        public static double AMPS_TO_SPEED_UP = 0.18;
+        public static double AMPS_TO_SPEED_UP = 0.20;
         /** Ignore this long after the intake starts, while it speeds up. */
         public static double INTAKE_START_SECONDS = 0.40;
+        /** A jump of this many volts means the wheels just started or stopped hard. Then a bump has to be twice as big for 0.3 seconds. */
+        public static double BATTERY_JUMP = 0.5;
+
+        /** For CountCheck. The intake pulls 1.0 amps with two balls, 2.9 to 4.2 with three, and 5.7 to 6.2 with four. */
+        public static double RUBBING_AMPS = 2.2;
+        public static double FULL_AMPS = 4.9;
+        /** It has to stay that way this long. */
+        public static double SURE_SECONDS = 0.2;
     }
 
     /** Facts about the BIOBUZZ field. For red. The code turns them around for blue. */

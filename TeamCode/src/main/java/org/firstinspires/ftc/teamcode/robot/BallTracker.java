@@ -28,13 +28,14 @@ public final class BallTracker {
     /**
      * Call once per loop.
      *
+     * @param cameIn       how many balls came in. Below 0 when CountCheck found out that we had fewer than we thought.
      * @param canFeelShots false if the shooter's encoder is dead. Then we can't tell when the last ball left, so wait
      *                     long enough for all four before calling it empty.
      */
-    public void update(boolean ballCameIn, boolean ballWentOut, boolean feeding, boolean canFeelShots) {
-        if (ballCameIn) {
-            takenIn++;
-            onBoard++;
+    public void update(int cameIn, boolean ballWentOut, boolean feeding, boolean canFeelShots) {
+        takenIn += cameIn;
+        onBoard = Math.max(0, onBoard + cameIn);
+        if (cameIn > 0) {
             empty = false;
             surprises = 0;
             sinceProgress.reset();      // it still has to get to the wheel

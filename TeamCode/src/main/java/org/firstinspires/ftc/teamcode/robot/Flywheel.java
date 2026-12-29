@@ -17,7 +17,7 @@ import org.firstinspires.ftc.teamcode.Settings;
 public final class Flywheel {
     /** If the trim gets bigger than this many volts, the guess is just wrong and needs tuning. */
     private static final double MOST_TRIM = 1.0;
-    /** The other encoder counted this far while ours stood still, so ours isn't working. */
+    /** The other encoder counted this much more than ours, so ours isn't working. */
     private static final double SWITCH_TICKS = 20;
 
     private final Motor motor;
@@ -34,7 +34,8 @@ public final class Flywheel {
     private double trim;
     private double lastTicks;
     private double otherTicks;
-    private double otherMoved;      // how far the other encoder counted since ours last moved
+    private double otherMoved;      // how much more the other encoder counted than ours
+    private boolean started;
     private double turned;          // how far the wheel has turned, in ticks
     private boolean encoderDead;
     private double testPower = Double.NaN;
@@ -79,17 +80,25 @@ public final class Flywheel {
         if (helper != null) helper.setPower(power);
     }
 
-    /** If our encoder stands still while the one on the other motor counts, its wire is out or was never in. So go by the other one. */
+    /** Both encoders are on the same wheel, so they count the same. If the other one counts more, our wire is loose or out. So go by the other one. */
     private void useTheOneThatWorks() {
-        if (helper == null) return;
+        if (!started) lastTicks = encoder.getTicks();       // what's left from the last program doesn't count
+        if (helper == null) {
+            started = true;
+            return;
+        }
         Motor other = encoder == motor ? helper : motor;
         double now = other.getTicks();
-        otherMoved = encoder.getTicks() != lastTicks ? 0 : otherMoved + Math.abs(now - otherTicks);
+        if (!started) otherTicks = now;
+        started = true;
+        double extra = Math.abs(now - otherTicks) - Math.abs(encoder.getTicks() - lastTicks);
         otherTicks = now;
+        if (Math.abs(extra) < 2000) otherMoved = Math.max(0, otherMoved + extra);   // more than that is a hub that didn't answer
         if (otherMoved < SWITCH_TICKS) return;
         otherTicks = encoder.getTicks();
         encoder = other;
         lastTicks = now;
+        turned += otherMoved;       // what we missed
         otherMoved = 0;
         sinceEncoderMoved.reset();
         encoderDead = false;

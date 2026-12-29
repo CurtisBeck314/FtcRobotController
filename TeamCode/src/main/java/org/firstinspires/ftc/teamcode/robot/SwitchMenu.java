@@ -54,12 +54,12 @@ public final class SwitchMenu {
         }
     }
 
-    /** The switches that are off right now, so nobody forgets. Blank if everything is on. */
+    /** The switches that are off right now, so nobody forgets. Blank if everything is like it normally is. */
     public String whatsOff() {
         StringBuilder off = new StringBuilder();
         for (Field field : switches) {
             String name = field.getName();
-            if (name.equals("FIELD_STEERING")) continue;
+            if (name.equals("FIELD_STEERING") || name.equals("SPIT_EXTRAS")) continue;      // these are normally off
             try {
                 if (!field.getBoolean(null)) off.append(off.length() > 0 ? ", " : "").append(name);
             } catch (IllegalAccessException e) {

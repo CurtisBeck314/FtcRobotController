@@ -42,6 +42,7 @@ public final class Robot {
     public final Shooter shooter;
     public final Turret turret;
     public final BallTracker balls = new BallTracker();
+    private final CountCheck countCheck = new CountCheck();
     public final HiveTracker hive = new HiveTracker();
     public final Shooting shooting = new Shooting();
 
@@ -253,20 +254,23 @@ public final class Robot {
             sinceBattery.reset();
         }
         shotNow = false;
-        ballInNow = false;
+        int cameIn = 0;
         if (hubsAnswered) {
-            shotNow = shooter.update(shooterDt, now.batteryVolts, feedingLately);
+            // (A dead hub says 0 for everything, and that would look like shots.)
+            shotNow = shooter.update(shooterDt, now.batteryVolts, feedingLately && !hubDead);
             turret.look(dt);
             // While we're feeding with the robot parked, balls moving from the intake to the transfer
             // also slow the intake. Those were already counted, unless we thought we were out.
             boolean ourOwn = shooting.isFeeding() && intakeAsk == Intake.Ask.OFF && balls.getOnBoard() > 0;
             // A hub made us wait? Then the last numbers from the intake can't be trusted, and a 0 could look like a ball.
             if (dt > 0.1 || shooterDt > dt) intake.hubWasSilent();
-            ballInNow = intake.checkForBall(dt) && !ourOwn;
+            boolean bump = intake.checkForBall(dt, now.batteryVolts) && !ourOwn;
             transfer.update(!intake.hasNoEncoder());
+            cameIn = countCheck.check(balls.getOnBoard(), bump, intake, transfer) - balls.getOnBoard();
         }
         position.update(drive.getEffort(), drive.getExpectedMotion(position.getPose().heading));
-        balls.update(ballInNow, shotNow, isFeeding(), !shooter.getWheel().isEncoderDead());
+        ballInNow = cameIn > 0;
+        balls.update(cameIn, shotNow, isFeeding(), !shooter.getWheel().isEncoderDead());
         if (balls.getOnBoard() == 0 && lastOnBoard > 0) transfer.robotIsEmpty();
         lastOnBoard = balls.getOnBoard();
 
