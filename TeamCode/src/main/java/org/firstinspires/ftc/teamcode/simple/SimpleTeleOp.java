@@ -4,47 +4,46 @@ import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
-import com.qualcomm.robotcore.util.ElapsedTime;
+import com.qualcomm.robotcore.hardware.Servo;
 
 /**
  * The plain backup program. If anything goes wrong with the fancy one, run this.
  *
- * It's set up like DECODE_1 from last season: one method for each part of the robot, and loop()
- * calls them all. It doesn't use any other file, so nothing else can break it.
+ * It has the same buttons and powers as TELE/biobuzz_simple.java, set up the same way: one method for each
+ * part of the robot, and loop() calls them all. It doesn't use any other file, so nothing else can break it.
  *
- *   Left stick       drive             Right stick   turn
- *   Right bumper     intake in         Left bumper   push balls out
- *   Right trigger    spin the shooter  A             feed balls into the shooter
- *   D-pad            shooter power: down is weakest, then left, right, and up is strongest
- *   X / B            turn the turret left / right
- *   BACK             the turret is facing the front right now
+ *   GAMEPAD 1
+ *   Right stick              drive
+ *   Left stick               turn
+ *   Right bumper (hold)      intake and transfer in
+ *   Left bumper (hold)       intake and transfer out
+ *
+ *   GAMEPAD 2
+ *   Right trigger (hold)     spin the shooter
+ *   Triangle (hold)          open the trigger (it's the Y button on some gamepads)
+ *
+ * To shoot: spin the shooter until the RPM stops climbing, open the trigger, then hold the right bumper.
+ *
+ * This program never moves the turret. Turn it to face the front by hand before you start.
  */
 @TeleOp(name = "Simple TeleOp", group = "1 Backup")
 public class SimpleTeleOp extends OpMode {
 
+    private static final double INTAKE_POWER = 0.85;
+    private static final double TRANSFER_POWER = 1.0;
+    private static final double SHOOTER_POWER = 0.85;
+
+    // The servo called "Trigger" is a gate between the transfer and the shooter. No ball gets through while it's closed.
+    private static final double TRIGGER_CLOSED = 1.0;
+    private static final double TRIGGER_OPEN = 0.5;
+
+    private static final double TICKS_PER_REV = 28.0;       // for the shooter motors
+
     private DcMotorEx lfm, lbm, rfm, rbm;
-    private DcMotorEx intake, transfer, sr, sl, turret;
+    private DcMotorEx intake, transfer, leftShooter, rightShooter;
+    private Servo trigger;
 
-    private double shooterPower = 0.5;
-    private static final double TICKS_PER_REV = 28.0;
-
-    // The turret stops itself here so it can't rip its wires. Ticks away from the front.
-    // They start out tiny on purpose. "7 Turret Check" prints the real ones to type in here.
-    private static final double TURRET_LEFT_LIMIT = 60;     // ticks
-    private static final double TURRET_RIGHT_LIMIT = -60;   // ticks
-    // "7 Turret Check" says this too. Change it to true if X turns the turret right.
-    private static final boolean TURRET_REVERSED = false;
-
-    // What the encoder says when the turret faces the front. "static" means it's still remembered the next
-    // time this program runs. Turning the robot on with the turret facing front makes this 0.
-    private static int turretFront = 0;
-
-    // If we push the turret and the count doesn't change, the encoder's wire came out. Then the limits above can't
-    // work, so the turret stays off until the program starts again.
-    private int lastTurretTicks;
-    private double turretPower;
-    private boolean turretBroken;
-    private final ElapsedTime sinceTurretMoved = new ElapsedTime();
+    private String missing = "";        // the names we couldn't find
 
     @Override
     public void init() {
@@ -53,22 +52,25 @@ public class SimpleTeleOp extends OpMode {
         lbm = findMotor("lbm");
         rfm = findMotor("rfm");
         rbm = findMotor("rbm");
-        intake = findMotor("intake");
-        transfer = findMotor("transfer");
-        sr = findMotor("sr");
-        sl = findMotor("sl");
-        turret = findMotor("turret");
+        intake = findMotor("Intake");
+        transfer = findMotor("Transfer");
+        leftShooter = findMotor("LeftShooter");
+        rightShooter = findMotor("RightShooter");
+        trigger = findServo("Trigger");
 
-        // Motors on the left are mounted the other way around, so they need to be reversed.
+        // Motors on the left are mounted the other way around, so they need to be reversed. The rest are forward.
         reverse(lfm);
         reverse(lbm);
-        reverse(sl);
-        if (TURRET_REVERSED) reverse(turret);
 
         // Let the shooter coast to a stop instead of braking hard.
-        if (sr != null) sr.setZeroPowerBehavior(DcMotorEx.ZeroPowerBehavior.FLOAT);
-        if (sl != null) sl.setZeroPowerBehavior(DcMotorEx.ZeroPowerBehavior.FLOAT);
+        if (leftShooter != null) leftShooter.setZeroPowerBehavior(DcMotorEx.ZeroPowerBehavior.FLOAT);
+        if (rightShooter != null) rightShooter.setZeroPowerBehavior(DcMotorEx.ZeroPowerBehavior.FLOAT);
+
+        // Simple Auto leaves the trigger closed, so this won't move it between Autonomous and TeleOp (rule G403).
+        setTrigger(TRIGGER_CLOSED);
+
         telemetry.addLine("Ready. Turret facing front?");
+        showMissing();
     }
 
     @Override
@@ -76,19 +78,14 @@ public class SimpleTeleOp extends OpMode {
         driveTask();
         intakeTask();
         shooterTask();
-        turretTask();
+        triggerTask();
         telemetryTask();
     }
 
     private void driveTask() {
-        double drive = -gamepad1.left_stick_y;      // up on the stick is negative, so flip it
-        double strafe = gamepad1.left_stick_x;
-        double turn = gamepad1.right_stick_x;
-
-        double deadzone = 0.05;
-        if (Math.abs(drive) < deadzone) drive = 0;
-        if (Math.abs(strafe) < deadzone) strafe = 0;
-        if (Math.abs(turn) < deadzone) turn = 0;
+        double drive = -gamepad1.right_stick_y;     // up on the stick is negative, so flip it
+        double strafe = gamepad1.right_stick_x;
+        double turn = gamepad1.left_stick_x;
 
         double lfPower = drive + strafe + turn;
         double lbPower = drive - strafe + turn;
@@ -96,8 +93,9 @@ public class SimpleTeleOp extends OpMode {
         double rbPower = drive + strafe - turn;
 
         // If any wheel wants more than full power, shrink all four the same amount.
-        double max = Math.max(Math.abs(lfPower), Math.max(Math.abs(lbPower),
-                Math.max(Math.abs(rfPower), Math.abs(rbPower))));
+        double max = Math.max(Math.abs(lfPower), Math.abs(lbPower));
+        max = Math.max(max, Math.abs(rfPower));
+        max = Math.max(max, Math.abs(rbPower));
         if (max > 1.0) {
             lfPower /= max;
             lbPower /= max;
@@ -113,75 +111,82 @@ public class SimpleTeleOp extends OpMode {
 
     private void intakeTask() {
         if (gamepad1.right_bumper) {
-            setPower(intake, 1.0);
+            setPower(intake, INTAKE_POWER);
+            setPower(transfer, TRANSFER_POWER);
         } else if (gamepad1.left_bumper) {
-            setPower(intake, -0.7);
+            setPower(intake, -INTAKE_POWER);
+            setPower(transfer, -TRANSFER_POWER);
         } else {
             setPower(intake, 0);
-        }
-    }
-
-    private void shooterTask() {
-        if (gamepad1.dpad_down) shooterPower = 0.4;
-        else if (gamepad1.dpad_left) shooterPower = 0.5;
-        else if (gamepad1.dpad_right) shooterPower = 0.6;
-        else if (gamepad1.dpad_up) shooterPower = 0.75;
-
-        if (gamepad1.right_trigger > 0.1) {
-            setPower(sr, shooterPower);
-            setPower(sl, shooterPower);
-        } else {
-            setPower(sr, 0);
-            setPower(sl, 0);
-        }
-
-        // A pushes balls up into the shooter. Wait until the RPM stops climbing before pressing it.
-        if (gamepad1.a) {
-            setPower(transfer, 1.0);
-        } else if (gamepad1.left_bumper) {
-            setPower(transfer, -0.5);
-        } else {
             setPower(transfer, 0);
         }
     }
 
-    private void turretTask() {
-        if (turret == null) return;
-        int ticks = turret.getCurrentPosition();
-        if (ticks != lastTurretTicks || turretPower == 0) sinceTurretMoved.reset();
-        lastTurretTicks = ticks;
-        if (sinceTurretMoved.seconds() > 0.25) turretBroken = true;
-
-        if (gamepad1.back) turretFront = ticks;
-        int where = ticks - turretFront;
-        if (gamepad1.x && where < TURRET_LEFT_LIMIT && !turretBroken) {
-            turretPower = 0.3;
-        } else if (gamepad1.b && where > TURRET_RIGHT_LIMIT && !turretBroken) {
-            turretPower = -0.3;
+    private void shooterTask() {
+        // Both motors turn the same wheel.
+        if (gamepad2.right_trigger_pressed) {
+            setPower(leftShooter, SHOOTER_POWER);
+            setPower(rightShooter, SHOOTER_POWER);
         } else {
-            turretPower = 0;
+            setPower(leftShooter, 0);
+            setPower(rightShooter, 0);
         }
-        turret.setPower(turretPower);
     }
 
+    private void triggerTask() {
+        if (gamepad2.triangle) {
+            setTrigger(TRIGGER_OPEN);
+        } else {
+            setTrigger(TRIGGER_CLOSED);
+        }
+    }
+
+    /** Everything on the screen goes here, so it only gets updated once per loop. */
     private void telemetryTask() {
-        telemetry.addData("Shooter power", shooterPower);
-        if (sr != null) telemetry.addData("Shooter RPM", "%.0f", sr.getVelocity() / TICKS_PER_REV * 60.0);
-        if (turret != null) telemetry.addData("Turret ticks from front", turret.getCurrentPosition() - turretFront);
-        if (turretBroken) telemetry.addLine("The turret isn't moving, or its encoder wire came out. It's off.");
+        showMissing();
+        if (leftShooter != null) telemetry.addData("Left shooter RPM", "%.0f", getRpm(leftShooter));
+        if (rightShooter != null) telemetry.addData("Right shooter RPM", "%.0f", getRpm(rightShooter));
+        if (trigger != null) telemetry.addData("Trigger", gamepad2.triangle ? "open" : "closed");
         telemetry.update();
     }
 
-    // ---- Little helpers so a missing motor doesn't stop the whole program ----
+    /** The motors might count backward, but the wheel only turns one way. So we drop the minus sign. */
+    private double getRpm(DcMotorEx motor) {
+        return Math.abs(motor.getVelocity()) / TICKS_PER_REV * 60.0;
+    }
+
+    @Override
+    public void stop() {
+        setPower(lfm, 0);
+        setPower(lbm, 0);
+        setPower(rfm, 0);
+        setPower(rbm, 0);
+        setPower(intake, 0);
+        setPower(transfer, 0);
+        setPower(leftShooter, 0);
+        setPower(rightShooter, 0);
+    }
+
+    // ---- Little helpers so a missing motor or servo doesn't stop the whole program ----
 
     private DcMotorEx findMotor(String name) {
         DcMotorEx motor = hardwareMap.tryGet(DcMotorEx.class, name);
         if (motor == null) {
-            telemetry.addLine("Can't find a motor called " + name);
+            missing += "  " + name;
         } else {
             motor.setZeroPowerBehavior(DcMotorEx.ZeroPowerBehavior.BRAKE);
         }
         return motor;
+    }
+
+    private Servo findServo(String name) {
+        Servo servo = hardwareMap.tryGet(Servo.class, name);
+        if (servo == null) missing += "  " + name;
+        return servo;
+    }
+
+    private void showMissing() {
+        if (!missing.isEmpty()) telemetry.addLine("MISSING from the configuration:" + missing);
     }
 
     private void reverse(DcMotorEx motor) {
@@ -190,5 +195,9 @@ public class SimpleTeleOp extends OpMode {
 
     private void setPower(DcMotorEx motor, double power) {
         if (motor != null) motor.setPower(power);
+    }
+
+    private void setTrigger(double position) {
+        if (trigger != null) trigger.setPosition(position);
     }
 }

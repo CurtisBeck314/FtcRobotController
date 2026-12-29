@@ -9,7 +9,9 @@ public final class Chassis implements World.Thing {
     public double mass = 13, turnInertia = 0.45;         // kg, kg*m^2
     static final double R = 0.048, K = 0.36;             // wheel radius (m), half length + half width (m)
     static final double IN = 0.0254;
-    public double stick = 0.5, rubNm = 0.09, sideDrag = 14, forwardDrag = 5;
+    public double stick = 0.5, rubNm = 0.09;
+    /** Chosen so the top speeds come out like the real robot's: 65.5 inches per second forward, 46 sideways. */
+    public double sideDrag = 41, forwardDrag = 18.7;
     public final Wheel[] wheels = { new Wheel(1, -1, -1), new Wheel(1, 1, -1), new Wheel(1, 1, 1), new Wheel(1, -1, 1) }; // LF LB RF RB
     public final List<Runnable> watchers = new ArrayList<>();
     public double wall = 70.4, half = 9;

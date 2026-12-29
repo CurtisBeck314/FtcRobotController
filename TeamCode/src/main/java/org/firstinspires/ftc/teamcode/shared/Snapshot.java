@@ -47,6 +47,8 @@ public final class Snapshot {
     public double intakeSpeed;
     public double transferPower;
     public double transferSpeed;
+    /** The servo gate between the transfer and the wheel had time to open. */
+    public boolean triggerOpen;
     public double intakeAmps;
     public double transferAmps;
     public double shooterAmps;

@@ -14,8 +14,9 @@ import org.firstinspires.ftc.teamcode.robot.Measured;
 import org.firstinspires.ftc.teamcode.robot.Robot;
 
 /**
- * Teaches the robot about its turret. The turret won't move in the main programs until this is done.
- * (Simple TeleOp can move it, but only a little, until you type in the limits this prints at the end.)
+ * Teaches the robot about its turret motor. If TURRET_MOTOR in Settings is blank there's nothing to do here, so skip it.
+ *
+ * The turret won't move in the main programs until this is done. (Simple TeleOp never moves it.)
  *
  * The first four steps are by hand, with the motor off:
  *   1. Turn the turret to face the robot's FRONT. Press A.
@@ -76,8 +77,12 @@ public class TurretCheck extends OpMode {
 
     @Override
     public void init_loop() {
-        telemetry.addLine(motor == null ? "No motor called \"" + Settings.Names.TURRET_MOTOR + "\". Fix TURRET_MOTOR in Settings."
-                : "Press PLAY. The motor stays off until step 5.");
+        telemetry.addLine(motor == null ? whyNoMotor() : "Press PLAY. The motor stays off until step 5.");
+    }
+
+    private static String whyNoMotor() {
+        if (Settings.Names.TURRET_MOTOR.isEmpty()) return "This robot has no turret motor in Settings. Skip this one.";
+        return "No motor called \"" + Settings.Names.TURRET_MOTOR + "\". Fix TURRET_MOTOR in Settings.";
     }
 
     @Override
@@ -87,7 +92,10 @@ public class TurretCheck extends OpMode {
 
     @Override
     public void loop() {
-        if (motor == null) return;
+        if (motor == null) {
+            telemetry.addLine(whyNoMotor());
+            return;
+        }
         if (gamepad1.bWasPressed()) fail("Stopped.");
         boolean a = gamepad1.aWasPressed() && !gamepad1.start;     // START + A is for connecting a gamepad
         boolean x = gamepad1.xWasPressed() && !gamepad1.start;
@@ -340,10 +348,6 @@ public class TurretCheck extends OpMode {
             telemetry.addLine(String.format(java.util.Locale.US,
                     "TICKS_PER_TURN = %.0f\nMIN_DEGREES = %.0f\nMAX_DEGREES = %.0f\nKS = %.3f\nKV = %.5f\nKP = %.4f\nKD = %.5f",
                     ticksPerDegree * 360, min, max, kS, kV, kP, kD));
-            telemetry.addLine(String.format(java.util.Locale.US,
-                    "To use the turret in Simple TeleOp too, type these into that file:\n"
-                            + "TURRET_LEFT_LIMIT = %.0f\nTURRET_RIGHT_LIMIT = %.0f\nTURRET_REVERSED = %b",
-                    max * ticksPerDegree, min * ticksPerDegree, isReversed()));
         }
     }
 

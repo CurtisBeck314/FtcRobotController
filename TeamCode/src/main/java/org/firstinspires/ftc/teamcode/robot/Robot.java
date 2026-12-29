@@ -9,6 +9,7 @@ import com.qualcomm.robotcore.util.ElapsedTime;
 import org.firstinspires.ftc.robotcore.external.Telemetry;
 import org.firstinspires.ftc.teamcode.Settings;
 import org.firstinspires.ftc.teamcode.aim.AimSettings;
+import org.firstinspires.ftc.teamcode.aim.TurnToAim;
 import org.firstinspires.ftc.teamcode.shared.Alliance;
 import org.firstinspires.ftc.teamcode.shared.HiveSide;
 import org.firstinspires.ftc.teamcode.shared.Motion;
@@ -30,12 +31,14 @@ import java.util.List;
  *
  * Reading everything at the start means every decision in a loop uses the same numbers.
  * look() never moves anything, so it's safe to call during INIT. act() is only for after START.
+ * (Making a Robot closes the trigger servo. That's the only thing that may move in INIT.)
  */
 public final class Robot {
     public final Drive drive;
     public final Position position;
     public final Intake intake;
     public final Transfer transfer;
+    public final Trigger trigger;
     public final Shooter shooter;
     public final Turret turret;
     public final BallTracker balls = new BallTracker();
@@ -60,7 +63,8 @@ public final class Robot {
     private final ElapsedTime clock = new ElapsedTime();
     private final ElapsedTime sinceBattery = new ElapsedTime();
     private final ElapsedTime sinceFeedStarted = new ElapsedTime();
-    private final ElapsedTime sinceTransferRan = new ElapsedTime(0);
+    private final ElapsedTime sinceFed = new ElapsedTime(0);
+    private final ElapsedTime sinceWantedToFeed = new ElapsedTime(0);
     private final SimpleAim simpleAim = new SimpleAim();
     private final SmartAim smartAim = new SmartAim();
 
@@ -90,6 +94,7 @@ public final class Robot {
     private double stickTurn;
     private Intake.Ask intakeAsk = Intake.Ask.OFF;
     private boolean feedAnyway;
+    private boolean feedSoon;
     private double wheelRpm;
     private double hoodPosition;
 
@@ -107,6 +112,7 @@ public final class Robot {
         position = new Position(hardwareMap, problems);
         intake = new Intake(hardwareMap, problems);
         transfer = new Transfer(hardwareMap, problems);
+        trigger = new Trigger(hardwareMap, problems);       // this closes it. Nothing else moves until START
         shooter = new Shooter(hardwareMap, problems);
         turret = new Turret(hardwareMap, problems);
         if (turret.isMissing()) problems.add("Not using a turret, so the whole robot will turn to aim.");
@@ -125,7 +131,10 @@ public final class Robot {
         position.startAt(start);
     }
 
-    /** TeleOp calls this. It keeps everything the last program knew. Returns false if there was nothing to keep. */
+    /**
+     * TeleOp calls this. It keeps everything the last program knew. Returns false if there was nothing to keep, or if
+     * the robot isn't where that program left it. Then somebody should check the color too.
+     */
     public boolean carryOn() {
         if (!MatchMemory.isFresh()) {
             hive.startMatch(now.alliance);
@@ -134,8 +143,8 @@ public final class Robot {
         now.alliance = MatchMemory.alliance;
         hive.carryOn(MatchMemory.alliance, MatchMemory.hiveUp, MatchMemory.hiveWeight);
         balls.setOnBoard(MatchMemory.ballsOnBoard);
-        if (MatchMemory.poseGood) position.keepGoing(MatchMemory.pose);
-        else position.forget(MatchMemory.whyLost);      // so the driver still sees why
+        if (MatchMemory.poseGood) return position.keepGoing(MatchMemory.pose);
+        position.forget(MatchMemory.whyLost);      // so the driver still sees why
         return true;
     }
 
@@ -189,6 +198,7 @@ public final class Robot {
         pad.leftBumperWasPressed();
         pad.rightBumperWasPressed();
         pad.leftStickButtonWasPressed();
+        pad.rightStickButtonWasPressed();
         pad.startWasPressed();
     }
 
@@ -218,15 +228,19 @@ public final class Robot {
             shooterDt = sinceReading;
             sinceReading = 0;
             sinceHubsAnswered.reset();
-            if (shooterDt > dt) Motor.hubCameBack();
+            if (shooterDt > dt) {
+                Motor.hubCameBack();
+                trigger.hubCameBack(shooterDt);
+            }
             if (hubDead && !turretWasBroken) turret.tryAgain();     // it only looked broken because its hub was gone
             turretWasBroken = turret.isBroken();
         }
         // Silent for half a second means it's unplugged. Carry on with whatever is on the other hub.
         hubDead = sinceHubsAnswered.seconds() > 0.5;
         if (hubDead) hubsAnswered = true;
-        boolean feedingLately = sinceTransferRan.seconds() < 0.25;
-        if (transfer.getPower() > 0) sinceTransferRan.reset();
+        // (The transfer also runs while we're picking up, but then the trigger is closed and nothing gets to the wheel.)
+        boolean feedingLately = sinceFed.seconds() < 0.25;
+        if (isFeeding()) sinceFed.reset();
 
         // The shooter goes first, because its math needs even timing. It reads the speed and sets the
         // power in one go. Its target is 0 until a program asks for something, so nothing moves in INIT.
@@ -311,6 +325,7 @@ public final class Robot {
         now.intakeAmps = intake.getAmps();
         now.transferPower = transfer.getPower();
         now.transferSpeed = transfer.getSpeed();
+        now.triggerOpen = trigger.isOpen();
 
         now.ballsOnBoard = balls.getOnBoard();
         now.ballsTakenIn = balls.getTakenIn();
@@ -343,6 +358,15 @@ public final class Robot {
         return GoTo.isThere(spot, now.pose, now.motion);
     }
 
+    /**
+     * How fast the whole robot should turn to aim, in radians per second. Left is positive. 0 when the turret can reach.
+     * The math is in aim/TurnToAim.
+     */
+    public double getTurnToAim() {
+        double off = turret.canTurn() ? turret.getOutOfReach() : Pose.wrap(plan.turretAngle - turret.getMin());
+        return off == 0 ? 0 : TurnToAim.turnSpeed(off, plan.turretRate, now.motion.turn);
+    }
+
     /** Drive through a list of spots. Slows down only for the last one. Returns true at the end. */
     public boolean driveThrough(PathFollower path, double topSpeed) {
         driveMotion(path.next(now.pose, now.motion, topSpeed));
@@ -371,7 +395,7 @@ public final class Robot {
         else spin(plan.wheelRpm);       // we don't know where the hive is, so leave the turret where it is
         shooting.update(style, isReadyToShoot(style), plan.confident && now.poseGood, isWorthTrying(),
                 now.poseGood ? plan.reason : "Position lost. Press Y for the backup shots",
-                shotNow, balls.isEmpty(), ballInNow, tippedNow && pauseForTip);
+                shotNow, isOutOfBalls(), ballInNow, tippedNow && pauseForTip);
     }
 
     /** Get ready for a shot with fixed numbers instead of the aim. {wheel RPM, turret degrees, hood position} */
@@ -387,7 +411,7 @@ public final class Robot {
         // If the turret can't turn that far (or at all), the driver has to turn the robot for the corner shots, so trust them.
         boolean aimed = turret.isAsCloseAsItGets();
         shooting.update(Shooting.Style.ALWAYS, shooter.isReady() && aimed, true, aimed, "",
-                shotNow, balls.isEmpty(), ballInNow, false);
+                shotNow, isOutOfBalls(), ballInNow, false);
     }
 
     public void stopShooting() {
@@ -397,6 +421,16 @@ public final class Robot {
     /** Feed right now no matter what. For the driver's right trigger. */
     public void setFeedAnyway(boolean on) {
         feedAnyway = on;
+    }
+
+    /** We're about to feed by hand, so open the trigger already. That takes a moment. Turn it off again afterward. */
+    public void setFeedSoon(boolean on) {
+        feedSoon = on;
+    }
+
+    /** We've been feeding and nothing comes out. Until the trigger is open that can't be true yet, it's still about last time. */
+    private boolean isOutOfBalls() {
+        return isFeeding() && balls.isEmpty();
     }
 
     private boolean isReadyToShoot(Shooting.Style style) {
@@ -436,7 +470,17 @@ public final class Robot {
         if (hubsAnswered) turret.act();
         else turret.stop();         // it can't see where it is, so don't let it keep turning
 
-        boolean feeding = isFeeding();
+        // The trigger opens as soon as somebody asks to shoot, because that takes a moment. It stays open until they stop
+        // asking. But not while the intake is pulling balls in, because then they'd run right into the wheel. So
+        // then it stays closed until the shot is ready. (Half a second between two balls still counts as shooting.)
+        boolean wantToFeed = wantsToFeed();
+        if (wantToFeed) sinceWantedToFeed.reset();
+        boolean askedToShoot = feedAnyway || feedSoon || shooting.isOn();
+        boolean pullingIn = intake.getState() == Intake.State.IN;
+        trigger.setOpen(wantToFeed || (askedToShoot && (!pullingIn || sinceWantedToFeed.seconds() < 0.5)));
+
+        // Never push balls into a trigger that's still opening.
+        boolean feeding = wantToFeed && trigger.isOpen();
         if (feeding && !feedingBefore) {
             sinceFeedStarted.reset();
             shotsBeforeFeed = balls.getShots();
@@ -456,8 +500,9 @@ public final class Robot {
         intake.update(ask, balls.isFull());
 
         if (feeding) transfer.setState(Transfer.State.FEED);
+        else if (wantToFeed) transfer.setState(Transfer.State.OFF);         // waiting for the trigger
         else if (intakeAsk == Intake.Ask.OUT) transfer.setState(Transfer.State.OUT);
-        else if (intake.getState() == Intake.State.IN) transfer.setState(Transfer.State.PICKUP);
+        else if (intake.getState() == Intake.State.IN && trigger.isClosed()) transfer.setState(Transfer.State.PICKUP);
         else transfer.setState(Transfer.State.OFF);
 
         live.timer().did("write motors");
@@ -491,18 +536,26 @@ public final class Robot {
         drivePowers(0, 0, 0);
         stopShooting();
         setFeedAnyway(false);
+        setFeedSoon(false);
         askIntake(Intake.Ask.OFF);
         spin(0);
         drive.stop();
         intake.stop();
         transfer.setState(Transfer.State.OFF);
+        trigger.setOpen(false);
         turret.stop();
         shooter.setTarget(0);
         shooter.update(0.01, now.batteryVolts, false);
         live.stop();
     }
 
+    /** True while the transfer is really pushing balls into the wheel. */
     public boolean isFeeding() {
+        return transfer.getState() == Transfer.State.FEED;
+    }
+
+    /** The shot is ready, or the driver said so. It's not feeding yet if the trigger is still opening. */
+    public boolean wantsToFeed() {
         return feedAnyway || shooting.isFeeding();
     }
 

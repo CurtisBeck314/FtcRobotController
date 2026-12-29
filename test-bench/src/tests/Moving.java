@@ -19,7 +19,7 @@ public final class Moving {
             // drive back and forth in front of the hive, wandering
             if (Math.hypot(goal[0] - r.chassis.x, goal[1] - r.chassis.y) < 8) { goal[0] = -(Math.signum(goal[0])) * (15 + 25 * rnd.nextDouble()); goal[1] = -60 + 18 * rnd.nextDouble(); }
             double d = Math.atan2(goal[1] - r.chassis.y, goal[0] - r.chassis.x) - r.chassis.h, v = speed / 75;
-            m.pad1.left_stick_y = (float) (-v * Math.cos(d)); m.pad1.left_stick_x = (float) (-v * 1.25 * Math.sin(d)); m.pad1.right_stick_x = (float) (0.15 * Math.sin(t * 1.3));
+            m.driveY((-v * Math.cos(d))); m.driveX((-v * 1.25 * Math.sin(d))); m.turnX((0.15 * Math.sin(t * 1.3)));
             if (t > next[0] && r.onBoard < 4) { r.floor.clear(); r.floor.add(new double[]{r.chassis.x + 10 * Math.cos(r.chassis.h), r.chassis.y + 10 * Math.sin(r.chassis.h)}); next[0] = t + 0.8; }
         });
         m.stop(); return new double[]{r.shot, r.hits, Math.abs(rob.balls.getShots() - r.shot), r.timesOverFour, m.averageLoop(), Math.abs(rob.balls.getTakenIn() - r.pickedUp)};

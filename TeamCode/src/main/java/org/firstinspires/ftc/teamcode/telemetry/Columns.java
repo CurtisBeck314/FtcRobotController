@@ -54,6 +54,7 @@ final class Columns {
             number("transfer_power", 2, s -> s.transferPower),
             number("transfer_speed", 1, s -> s.transferSpeed),
             number("transfer_a", 2, s -> s.transferAmps),
+            number("trigger_open", 0, s -> yesNo(s.triggerOpen)),
 
             // Counting. shot_count goes up by one each time a ball leaves.
             number("balls_on_board", 0, s -> s.ballsOnBoard),

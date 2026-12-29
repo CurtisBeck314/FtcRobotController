@@ -14,6 +14,7 @@ import org.firstinspires.ftc.teamcode.robot.Robot;
  * Teaches the intake counter what a ball feels like, and then tests the stop at four.
  *
  * Robot up on blocks, or on the floor with somebody rolling balls at it. Fingers out of the intake.
+ * The transfer runs too, just like in a match, and the trigger stays closed so the balls stop there.
  *
  *   D-pad up/down   how many balls you're going to feed it
  *   A               run the intake. Feed it that many balls, one at a time, then press A again.

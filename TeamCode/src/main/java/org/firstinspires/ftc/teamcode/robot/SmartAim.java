@@ -42,9 +42,7 @@ public final class SmartAim {
             sure = false;
             return false;
         }
-        // Turret works out the part it can't reach. With no turret, keep the simple aim's angle, which is steadier to
-        // turn a whole robot to.
-        if (turret.canTurn()) plan.turretAngle = aim.turretAngle + aim.turnRobot;
+        plan.turretAngle = aim.turretAngle + aim.turnRobot;     // Turret works out the part it can't reach
         plan.turretRate = aim.turretRate;
         plan.wheelRpm = aim.wheelRpm;
         plan.distance = aim.distance;

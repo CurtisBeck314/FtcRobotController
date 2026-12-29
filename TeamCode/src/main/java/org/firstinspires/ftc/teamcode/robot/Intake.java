@@ -25,6 +25,7 @@ public final class Intake {
     private final Motor motor;
     private final BallCounter counter = new BallCounter();
     private final ElapsedTime inState = new ElapsedTime();
+    private final ElapsedTime sinceFull = new ElapsedTime();
     private final ElapsedTime sinceEncoderMoved = new ElapsedTime();
 
     private State state = State.OFF;
@@ -51,7 +52,11 @@ public final class Intake {
     /** Call once per loop. full is true when we already hold four. */
     public void update(Ask ask, boolean full) {
         State next = state;
-        boolean stopForFull = full && Settings.Switches.STOP_AT_FOUR;
+        // We count a ball when it's halfway under the intake wheels. So keep pulling until it's past them. If we stopped or
+        // spat right away, we'd push ball four back out.
+        if (!full) sinceFull.reset();
+        boolean lastOneIsIn = !counter.isBallPassing() || sinceFull.seconds() > Settings.Intake.FINISH_SECONDS;
+        boolean stopForFull = full && Settings.Switches.STOP_AT_FOUR && (lastOneIsIn || state != State.IN);
         switch (ask) {
             case OUT:
                 next = State.OUT;

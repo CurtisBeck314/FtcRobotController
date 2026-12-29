@@ -19,7 +19,7 @@ public final class Missed {
             m.pad1.b = t > 0.05 && t < 0.15; m.pad1.right_bumper = t > 0.3 && t < 0.4;
             if (Math.hypot(goal[0] - r.chassis.x, goal[1] - r.chassis.y) < 8) { goal[0] = -(Math.signum(goal[0])) * (15 + 25 * rnd.nextDouble()); goal[1] = -60 + 18 * rnd.nextDouble(); }
             double d = Math.atan2(goal[1] - r.chassis.y, goal[0] - r.chassis.x) - r.chassis.h, v = speed / 75;
-            m.pad1.left_stick_y = (float) (-v * Math.cos(d)); m.pad1.left_stick_x = (float) (-v * 1.25 * Math.sin(d)); m.pad1.right_stick_x = (float) (0.15 * Math.sin(t * 1.3));
+            m.driveY((-v * Math.cos(d))); m.driveX((-v * 1.25 * Math.sin(d))); m.turnX((0.15 * Math.sin(t * 1.3)));
             if (t > next[0] && r.onBoard < 4) { r.floor.clear(); r.floor.add(new double[]{r.chassis.x + 10 * Math.cos(r.chassis.h), r.chassis.y + 10 * Math.sin(r.chassis.h)}); next[0] = t + 0.8; }
             boolean f = rob.isFeeding(); if (f != (feedOn[0] > 0)) { feedOn[0] = f ? 1 : 0; feedOn[1] = t; log.add(String.format("%.3f feed %s", t, f)); }
             if (r.shot > was[0]) { was[0] = r.shot; shots.add(new double[]{t, t - feedOn[1], feedOn[0], rob.now.wheelTargetRpm, r.wheelRpm(), t - last[0], rob.now.transferPower}); last[0] = t; log.add(String.format("%.3f BALL   feed %s for %.3f  target %.0f wheel %.0f power %.2f missing %.0f", t, f, t - feedOn[1], rob.now.wheelTargetRpm, r.wheelRpm(), rob.now.shooterPower, rob.shooter.getShotCounter().getMissing())); }

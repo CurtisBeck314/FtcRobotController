@@ -7,9 +7,12 @@ import org.firstinspires.ftc.teamcode.shared.*;
 import java.util.*;
 
 /**
- * The whole pretend robot on a pretend BIOBUZZ field: drivetrain, intake, transfer, flywheel, turret,
+ * The whole pretend robot on a pretend BIOBUZZ field: drivetrain, intake, transfer, trigger, flywheel, turret,
  * Pinpoint, yellow balls on the floor, and a hive that tips. It does NOT know what the robot code is
- * thinking. It only sees motor powers, like a real robot, so it can catch the code being wrong.
+ * thinking. It only sees motor powers and servo positions, like a real robot, so it can catch the code being wrong.
+ *
+ * It's built like our real robot, so there's no turret motor. The turret faces the front and the whole robot turns. A test
+ * that wants a turret with a motor sets Settings.Names.TURRET_MOTOR = "turret" before it makes one of these.
  */
 public final class PretendRobot implements World.Thing {
     public final World world = new World();
@@ -18,6 +21,8 @@ public final class PretendRobot implements World.Thing {
     public final HardwareMap map = new HardwareMap(null, null);
     public final GoBildaPinpointDriver pinpoint;
     public final FakeMotor lf, lb, rf, rb, intake, transfer, shooter, helper, turret;
+    /** The gate in front of the wheel, and the two servos that turn the turret on the real robot. */
+    public final FakeServo trigger; public final FakeSpinningServo[] spinners = new FakeSpinningServo[2];
     public final FakeMotor.Spin wheel, turretSpin, intakeSpin, transferSpin;
     private final Random random;
 
@@ -28,6 +33,8 @@ public final class PretendRobot implements World.Thing {
     public double ballJoules = 1.2;             // energy a ball takes from the wheel at 3000 RPM (a guess)
     public double feedFirstSeconds = 0.22, feedGapSeconds = 0.20;   // at full transfer power
     public double turretLimit = Math.toRadians(100); public double turretGear = 5.592, turretLimitRight = Double.NaN, exitHeight = 15, exitForward = 4;
+    /** Balls get past the trigger while it's further open than this. 1 is closed and 0.5 is open. */ public double gapStarts = 0.75;
+    /** False if nobody ever built a trigger. Then nothing holds the balls back. */ public boolean hasTrigger = true;
     /** How hard and how long a ball holds the intake back. */ public double ballNm = 0.45, ballSeconds = 0.12;
     /** How long a ball rubs on the wheel. Softer balls take longer. */ public double biteSeconds = 0.025;
 
@@ -57,16 +64,20 @@ public final class PretendRobot implements World.Thing {
         MotorSpec drive = MotorSpec.goBilda(13.7); FakeHub hd = layout == 2 ? hub2 : hub, hs = layout == 1 ? hub2 : hub;
         lf = new FakeMotor(hd, "lfm", drive, chassis.wheels[0], -1); lb = new FakeMotor(hd, "lbm", drive, chassis.wheels[1], -1);
         rf = new FakeMotor(hd, "rfm", drive, chassis.wheels[2], 1); rb = new FakeMotor(hd, "rbm", drive, chassis.wheels[3], 1);
-        intakeSpin = new FakeMotor.Spin(4e-4, 0.05, 0.0004); intake = new FakeMotor(hs, "intake", MotorSpec.goBilda(5.2), intakeSpin, 1);
-        transferSpin = new FakeMotor.Spin(3e-4, 0.05, 0.0004); transfer = new FakeMotor(hs, "transfer", MotorSpec.goBilda(5.2), transferSpin, 1);
+        intakeSpin = new FakeMotor.Spin(4e-4, 0.05, 0.0004); intake = new FakeMotor(hs, "Intake", MotorSpec.goBilda(5.2), intakeSpin, 1);
+        transferSpin = new FakeMotor.Spin(3e-4, 0.05, 0.0004); transfer = new FakeMotor(hs, "Transfer", MotorSpec.goBilda(5.2), transferSpin, 1);
         wheel = new FakeMotor.Spin(5e-4, 0.01, 2.0e-5); MotorSpec bare = MotorSpec.goBilda(1);
-        helper = new FakeMotor(hs, "sl", bare, wheel, -1); helper.drivesLoad = false;
-        shooter = new FakeMotor(hs, "sr", bare, wheel, 1); shooter.partner = helper;
+        helper = new FakeMotor(hs, "RightShooter", bare, wheel, 1); helper.drivesLoad = false;
+        shooter = new FakeMotor(hs, "LeftShooter", bare, wheel, 1); shooter.partner = helper;
+        trigger = new FakeServo(hs, "Trigger", 0.5);          // somebody left it open, so the code really has to close it
+        for (int i = 0; i < 2; i++) spinners[i] = new FakeSpinningServo(hs, "Turret" + (i + 1));
         // turret: 2150 ticks per turn means a 13.7 gearbox (384.5 ticks) and 5.6 to 1 on the ring
         turretSpin = new FakeMotor.Spin(0.03 / (5.6 * 5.6), 0.06, 0.004); turret = new FakeMotor(hs, "turret", drive, turretSpin, 1);
         pinpoint = new GoBildaPinpointDriver(hub, chassis);
+        pinpoint.podLeft = 6.2 / 25.4; pinpoint.podForward = -32.9 / 25.4; pinpoint.sidewaysBackward = true;      // like the real robot
         all.addAll(hub.motors); all.addAll(hub2.motors);
-        for (FakeMotor m : all) map.put(m.name, m);
+        for (FakeMotor m : all) if (m != turret || org.firstinspires.ftc.teamcode.Settings.Names.TURRET_MOTOR.equals(turret.name)) map.put(m.name, m);
+        map.put(trigger.name, trigger); for (FakeSpinningServo q : spinners) map.put(q.name, q);
         map.dcMotor.entrySet();
         map.put("Control Hub", new LynxModule(hub)); if (layout != 0) map.put("Expansion Hub 2", new LynxModule(hub2)); map.put("pinpoint", pinpoint);
         VoltageSensor v = new VoltageSensor() {
@@ -86,8 +97,8 @@ public final class PretendRobot implements World.Thing {
     public void place(double x, double y, double degrees) { chassis.x = x; chassis.y = y; chassis.h = Math.toRadians(degrees); chassis.vf = chassis.vl = chassis.w = 0; }
     public void setAlliance(boolean isRed) { red = isRed; audienceUp = isRed; weight = 3 * 1.65; }
 
-    /** Take a motor out of the configuration, as if it had another name. */
-    public void unconfigure(String name) { map.dcMotor.remove(name); for (HardwareDevice d : new ArrayList<>(map.getAll(HardwareDevice.class))) if (map.getNamesOf(d).contains(name)) map.remove(name, d); }
+    /** Take something out of the configuration, as if it had another name. Without its name, the trigger just hangs there and nothing holds the balls back. */
+    public void unconfigure(String name) { if (name.equals(trigger.name)) hasTrigger = false; map.dcMotor.remove(name); for (HardwareDevice d : new ArrayList<>(map.getAll(HardwareDevice.class))) if (map.getNamesOf(d).contains(name)) map.remove(name, d); }
 
     @Override public void step(double dt) {
         double t = world.t;
@@ -110,8 +121,8 @@ public final class PretendRobot implements World.Thing {
         if (intakeSpin.w < -8 && onBoard > 4) { onBoard--; floor.add(new double[]{chassis.x + 18 * Math.cos(chassis.h), chassis.y + 18 * Math.sin(chassis.h)}); }
         intakeSpin.extraNm = t < intakeDragUntil ? ballNm : 0;
 
-        // feed: the transfer pushes balls into the wheel
-        double feed = transferSpin.w / 100;                  // about 1 at full speed
+        // feed: the transfer pushes balls into the wheel, no matter what the code meant. Unless the trigger is in the way.
+        double feed = isGateOpen() ? transferSpin.w / 100 : 0;       // about 1 at full speed
         if (feed > 0.15 && onBoard > 0) {
             feedProgress += feed * dt;
             if (feedProgress > nextNeeds) { feedProgress = 0; nextNeeds = feedGapSeconds * (1 + 0.12 * random.nextGaussian()); fire(); }
@@ -122,8 +133,16 @@ public final class PretendRobot implements World.Thing {
 
         if (mustBeStill) {
             for (FakeMotor m : all) if (m.real() != 0) broke(m.name + " was powered when nothing may move");
+            for (FakeSpinningServo q : spinners) if (q.isTurning()) broke(q.name + " was turning when nothing may move");
+            // Closing it when INIT is pressed is fine, because our other program does that too. Once, and only that.
+            if (trigger.goal < 1) broke("the trigger was told to open when nothing may move");
+            if (trigger.commandsSent > 1) broke("the trigger was told to move more than once when nothing may move");
         }
     }
+
+    public boolean isGateOpen() { return !hasTrigger || trigger.at < gapStarts; }
+    /** The SDK does this between two programs. The servos lose their power, and stay where they are. */
+    public void betweenPrograms() { trigger.goLimp(); trigger.commandsSent = 0; for (FakeSpinningServo q : spinners) q.goLimp(); }
 
     private void fire() {
         double rpm = wheelRpm(); double kind = kinds.size() >= onBoard ? kinds.poll() : 1; onBoard--; shot++;

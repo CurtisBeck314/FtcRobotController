@@ -9,6 +9,8 @@ package org.firstinspires.ftc.teamcode;
  *   - A motor isn't found?            Names
  *   - A motor runs backwards?         Names, the REVERSED lines
  *   - A smart feature is acting up?   Switches, set it to false
+ *   - Balls bump into the trigger?    Trigger, SECONDS
+ *   - The sticks are the wrong way?   Drive, RIGHT_STICK_DRIVES
  *   - The shot is long or short?      Gamepad 2 Y or A for now, then run "8 Shot Tuner"
  *   - The shot goes left or right?    Gamepad 2 X or B for now, then Turret, TRIM_DEGREES
  *   - A backup shot is off?           Spots
@@ -71,25 +73,36 @@ public final class Settings {
         public static boolean RIGHT_FRONT_REVERSED = false;
         public static boolean RIGHT_BACK_REVERSED = false;
 
-        public static String INTAKE = "intake";
+        public static String INTAKE = "Intake";
         public static boolean INTAKE_REVERSED = false;
-        public static String TRANSFER = "transfer";
+        public static String TRANSFER = "Transfer";
         public static boolean TRANSFER_REVERSED = false;
+        /** The servo gate between the transfer and the shooter wheel. Blank if there isn't one. */
+        public static String TRIGGER = "Trigger";
 
-        /** The shooter motor with the encoder plugged in. */
-        public static String SHOOTER = "sr";
+        /** The shooter motor with the encoder plugged in. If only the other one's is, swap these two names. */
+        public static String SHOOTER = "LeftShooter";
         public static boolean SHOOTER_REVERSED = false;
         /** A second motor turning the SAME wheel. Blank if there isn't one. */
-        public static String SHOOTER_HELPER = "sl";
-        public static boolean SHOOTER_HELPER_REVERSED = true;
+        public static String SHOOTER_HELPER = "RightShooter";
+        public static boolean SHOOTER_HELPER_REVERSED = false;
         /** A motor turning a SEPARATE back roller, with its own encoder. Blank if there isn't one. */
         public static String BACK_ROLLER = "";
         public static boolean BACK_ROLLER_REVERSED = false;
 
-        /** The turret turns with a motor or with a servo. Fill in one, leave the other blank. */
-        public static String TURRET_MOTOR = "turret";
+        /**
+         * The turret turns with a motor or with a normal servo. Fill in one, leave the other blank. Our turret has neither
+         * one right now, so both are blank, and the whole robot turns to aim.
+         */
+        public static String TURRET_MOTOR = "";
         public static boolean TURRET_MOTOR_REVERSED = false;
         public static String TURRET_SERVO = "";
+        /**
+         * The two spinning servos on our turret. They can't tell us where they point, so we never turn them.
+         * HOLD_TURRET_STILL (under Turret) is the only thing that uses these names.
+         */
+        public static String TURRET_SPIN_1 = "Turret1";
+        public static String TURRET_SPIN_2 = "Turret2";
         /** A servo that changes the launch angle. Blank if there isn't one. */
         public static String HOOD_SERVO = "";
 
@@ -98,13 +111,15 @@ public final class Settings {
 
     /** The four mecanum wheels. */
     public static class Drive {
-        /** Top speeds at full power on 12 volts. GUESS. "6 Drive Check" measures them. */
-        public static double TOP_SPEED_FORWARD = 75;    // inches per second
-        public static double TOP_SPEED_SIDEWAYS = 60;   // inches per second
-        public static double TOP_SPEED_TURN = 6.5;      // radians per second
+        /** Top speeds at full power on 12 volts. The first two are from our Pedro tuning. "6 Drive Check" measures all three again. */
+        public static double TOP_SPEED_FORWARD = 65.5;  // inches per second
+        public static double TOP_SPEED_SIDEWAYS = 46.1; // inches per second
+        public static double TOP_SPEED_TURN = 5.0;      // radians per second. Worked out from the 65.5, not measured
         /** The least power that gets the robot moving at all. GUESS. "6 Drive Check" measures it. */
         public static double START_POWER = 0.07;
 
+        /** True: the right stick drives and the left stick turns. False: the left stick drives and the right stick turns. */
+        public static boolean RIGHT_STICK_DRIVES = true;
         /** Stick pushes smaller than this are ignored. */
         public static double DEADZONE = 0.05;
         /** Speed with the left trigger held, 0 to 1. Lower is slower. */
@@ -113,7 +128,11 @@ public final class Settings {
         public static double TAKE_BACK = 0.35;
 
         // --- When the robot drives itself ---
-        public static double AUTO_SPEED = 45;           // inches per second
+        /**
+         * Keep this under about 3/4 of TOP_SPEED_SIDEWAYS. At 35, going diagonally already takes almost all the power there
+         * is. Any faster and there's nothing left to steer with.
+         */
+        public static double AUTO_SPEED = 35;           // inches per second
         public static double AUTO_TURN_SPEED = 4;       // radians per second
         /** How hard it slows down on arrival. Lower it if the robot slides past the spot. */
         public static double BRAKING = 60;              // inches per second, per second
@@ -133,12 +152,15 @@ public final class Settings {
          * because with a pod wired backward it would think it's going the wrong way and drive into a wall at full speed.
          */
         public static boolean CHECKED = false;
-        /** Where the pods sit, measured from the middle of the robot. GUESS. "5 Position Check" measures them. */
-        public static double FORWARD_POD_LEFT_MM = 0;   // how far LEFT of the middle is the forward pod
-        public static double SIDEWAYS_POD_FORWARD_MM = 0; // how far FORWARD of the middle is the sideways pod
-        /** Flip one if x or y goes down when it should go up. */
+        /**
+         * Where the pods sit, measured from the middle of the robot. These are from our Pedro tuning, and nobody has checked
+         * them with this code yet. "5 Position Check" does that.
+         */
+        public static double FORWARD_POD_LEFT_MM = 6.2; // how far LEFT of the middle is the forward pod
+        public static double SIDEWAYS_POD_FORWARD_MM = -32.9; // how far FORWARD of the middle is the sideways pod. Minus is toward the back
+        /** Flip one if x or y goes down when it should go up. (Also from our Pedro tuning.) */
         public static boolean FORWARD_POD_REVERSED = false;
-        public static boolean SIDEWAYS_POD_REVERSED = false;
+        public static boolean SIDEWAYS_POD_REVERSED = true;
         /** True for the 4-bar pods, false for the swingarm pods. */
         public static boolean FOUR_BAR_PODS = true;
         /** Fine tuning for turning. 10 real turns should read 3600 degrees. 0 keeps the factory number. */
@@ -156,9 +178,11 @@ public final class Settings {
 
     /** The front intake. */
     public static class Intake {
-        public static double IN_POWER = 1.0;
-        public static double OUT_POWER = -0.7;
-        /** After the fourth ball: how long and how hard to push extras back out. */
+        public static double IN_POWER = 0.85;
+        public static double OUT_POWER = -0.85;
+        /** After we feel the fourth ball, keep pulling until it's past the intake wheels, but never longer than this. */
+        public static double FINISH_SECONDS = 0.4;
+        /** After that: how long and how hard to push extras back out. */
         public static double SPIT_SECONDS = 0.35;
         public static double SPIT_POWER = -0.5;
     }
@@ -167,9 +191,12 @@ public final class Settings {
     public static class Transfer {
         /** Power while shooting. */
         public static double FEED_POWER = 1.0;
-        /** Power while picking up. Set above 0 only if balls need help moving up without reaching the wheel. */
-        public static double PICKUP_POWER = 0.0;
-        public static double OUT_POWER = -0.5;
+        /**
+         * Power while picking up. It pushes the balls up against the closed trigger, and the trigger holds them. (With no trigger
+         * nothing would hold them back from the wheel, so then the transfer stays off while picking up.)
+         */
+        public static double PICKUP_POWER = 1.0;
+        public static double OUT_POWER = -1.0;
         /** How long to keep feeding with no shot noticed before we decide the robot is empty. It waits twice this long if we
          * should have some and haven't felt one go yet. */
         public static double EMPTY_SECONDS = 0.9;
@@ -178,6 +205,16 @@ public final class Settings {
         /** While shooting, the intake waits this long before it helps. With four on board it waits for the first shot instead,
          * so we never hold five (rule G407). */
         public static double INTAKE_WAIT_SECONDS = 0.35;
+    }
+
+    /** The servo gate between the transfer and the wheel. No ball gets to the wheel while it's closed. */
+    public static class Trigger {
+        /** Servo positions, 0 to 1. */
+        public static double OPEN = 0.5;
+        public static double CLOSED = 1.0;
+        /** How long it takes to open or close. A servo can't tell us when it's there, so we wait this long. GUESS. Raise it if
+         * balls bump into it, lower it to shoot sooner. */
+        public static double SECONDS = 0.3;
     }
 
     /** The flywheel. */
@@ -232,8 +269,16 @@ public final class Settings {
         };
     }
 
-    /** Turns the shooter. 0 degrees is the robot's front, and left is positive. */
+    /**
+     * Turns the shooter. 0 degrees is the robot's front, and left is positive. With both turret names blank only TRIM_DEGREES,
+     * READY_DEGREES, FORWARD_INCHES, LEFT_INCHES and HOLD_TURRET_STILL do anything.
+     */
     public static class Turret {
+        /**
+         * Only for our two spinning servos. False: they get no power, so you can push the turret around by hand. True: from PLAY on
+         * they get told to stand still, so they push back. If the turret creeps when this is true, turn it off again.
+         */
+        public static boolean HOLD_TURRET_STILL = false;
         /**
          * False until somebody has run "7 Turret Check". Until then the turret motor stays off, because
          * with wrong numbers it could turn too far and rip a wire. The whole robot turns to aim instead.
@@ -348,7 +393,10 @@ public final class Settings {
      *
      * They're spots you can find by feel, because the robot is pushed against a wall. Back bumper
      * flat on the audience wall or the wall across from it, whichever one the raised opening faces,
-     * and front pointing at the middle of the field. With no turret, turn the ROBOT toward the hive for X and B.
+     * and front pointing at the middle of the field.
+     *
+     * Our turret can't turn by itself, so B and X are the same shot: back into our corner until BOTH back corners
+     * of the robot touch the walls. Then the front points out at the hive.
      *
      * Each line: {wheel RPM, turret degrees, hood position}. GUESS. "8 Shot Tuner" sets them from real shots.
      */
@@ -359,6 +407,8 @@ public final class Settings {
         public static double[] HIVE_ON_LEFT = {2640, 47, 0.5};
         /** B (right button): pushed into the corner with the hive on the robot's RIGHT. */
         public static double[] HIVE_ON_RIGHT = {2640, -47, 0.5};
+        /** B or X when there's no turret: backed into the corner until both back corners touch the walls, so the robot points out at 45 degrees. */
+        public static double[] CORNER_NO_TURRET = {2580, 0, 0.5};
     }
 
     /** Live data is only allowed when we're not at a match. */

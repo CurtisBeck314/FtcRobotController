@@ -2,6 +2,7 @@ package bench;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.hardware.Gamepad;
 import org.firstinspires.ftc.robotcore.external.Telemetry;
+import org.firstinspires.ftc.teamcode.Settings;
 import java.lang.reflect.Proxy;
 import java.util.*;
 import java.util.function.*;
@@ -33,7 +34,7 @@ public final class Match {
     public void init(OpMode mode, double seconds, Runnable during) {
         op = mode; op.hardwareMap = robot.map; op.telemetry = telemetry(); op.gamepad1 = new Gamepad(); op.gamepad2 = new Gamepad();
         robot.mustBeStill = true; for (FakeHub h : new FakeHub[]{robot.hub, robot.hub2}) { h.caching = "OFF"; h.clear(); }     // the SDK does this between programs
-        op.init(); flush();
+        robot.betweenPrograms(); op.init(); flush();
         double end = robot.world.t + seconds; if (during != null) during.run();
         while (robot.world.t < end) { pads(); op.init_loop(); flush(); robot.world.advance(0.02); }
     }
@@ -55,7 +56,17 @@ public final class Match {
     }
     /** Runs until something happens, or gives up. */
     public void runUntil(double longest, java.util.function.BooleanSupplier happened) { double end = robot.world.t + longest; while (robot.world.t < end && !happened.getAsBoolean()) run(0.02, null); }
-    public void stop() { op.stop(); robot.mustBeStill = true; }
+    public void stop() { op.stop(); robot.betweenPrograms(); robot.mustBeStill = true; }
+
+    // ---- the driver's thumbs. Settings says which stick does what, so a test never says "left stick"
+    /** The stick that drives, up and down. -1 is all the way up, like on a real gamepad. */
+    public void driveY(double y) { if (Settings.Drive.RIGHT_STICK_DRIVES) pad1.right_stick_y = (float) y; else pad1.left_stick_y = (float) y; }
+    /** The stick that drives, side to side. 1 is right. */
+    public void driveX(double x) { if (Settings.Drive.RIGHT_STICK_DRIVES) pad1.right_stick_x = (float) x; else pad1.left_stick_x = (float) x; }
+    /** The stick that turns. 1 is right. */
+    public void turnX(double x) { if (Settings.Drive.RIGHT_STICK_DRIVES) pad1.left_stick_x = (float) x; else pad1.right_stick_x = (float) x; }
+    /** Click the stick that drives. */
+    public void clickDriveStick(boolean down) { if (Settings.Drive.RIGHT_STICK_DRIVES) pad1.right_stick_button = down; else pad1.left_stick_button = down; }
     public double averageLoop() { return loopMs.stream().mapToDouble(d -> d).average().orElse(0); }
     public double worstLoop() { return loopMs.stream().mapToDouble(d -> d).max().orElse(0); }
 }

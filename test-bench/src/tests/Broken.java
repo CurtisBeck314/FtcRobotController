@@ -5,6 +5,7 @@ import com.qualcomm.robotcore.eventloop.opmode.*;
 import com.qualcomm.robotcore.hardware.*;
 import org.firstinspires.ftc.teamcode.Settings;
 import org.firstinspires.ftc.teamcode.aim.AimSettings;
+import org.firstinspires.ftc.teamcode.checks.*;
 import org.firstinspires.ftc.teamcode.opmodes.*;
 import org.firstinspires.ftc.teamcode.robot.*;
 import org.firstinspires.ftc.teamcode.shared.*;
@@ -16,11 +17,10 @@ import static tests.Tele.*;
 
 /**
  * Plays matches where something is broken: a wire fell out, a hub went quiet, the Pinpoint lost its place. The robot should
- * still score, or at least stay safe. Prints PASS or FAIL for each, like Tele. "./java.sh tests.Broken 0 1 turret" runs only
+ * still score, or at least stay safe. The trigger, the sticks and the turret's two servos get tested here too. Prints PASS or FAIL for each, like Tele. "./java.sh tests.Broken 0 1 turret" runs only
  * the scenes with "turret" in their name.
  */
 public final class Broken {
-    interface Scene { void run() throws Exception; }
     static final Map<String, Scene> scenes = new LinkedHashMap<>();
 
     // ------------------------------------------------------------------ the robot's corners, and what it must not touch
@@ -67,13 +67,13 @@ public final class Broken {
     }
     static void reset() {
         try { for (Object[] s : settings) ((Field) s[0]).set(null, s[1]); } catch (IllegalAccessException e) { throw new RuntimeException(e); }
-        MatchMemory.forget(); hitHive = tookFive = false; topSpeed = 0;
+        nameTheTurret(); MatchMemory.forget(); hitHive = tookFive = false; topSpeed = 0;
     }
 
     /** TeleOp with the robot sitting here, for red (blue is turned around). breakIt happens before INIT. */
     static void teleOp(long seed, boolean red, double x, double y, double degrees, int balls, Runnable breakIt) {
         reset(); if (!red) { x = -x; y = -y; degrees += 180; }
-        p = new PretendRobot(seed); m = new Match(p); p.setAlliance(red); p.place(x, y, degrees); p.onBoard = balls; p.weight = -1000;
+        p = new PretendRobot(seed); m = new Match(p); p.setAlliance(red); p.place(x, y, degrees); p.pinpoint.knowsWhereWeAre(); p.onBoard = balls; p.weight = -1000;
         MatchMemory.savedAtMillis = System.currentTimeMillis(); MatchMemory.alliance = red ? Alliance.RED : Alliance.BLUE; MatchMemory.pose = Pose.degrees(x, y, degrees); MatchMemory.poseGood = true;
         MatchMemory.ballsOnBoard = balls; MatchMemory.hiveUp = red ? HiveSide.AUDIENCE : HiveSide.REAR; MatchMemory.hiveWeight = -1000;
         if (breakIt != null) breakIt.run();
@@ -97,16 +97,33 @@ public final class Broken {
         }
         check(what, bad.isEmpty(), f("%d of %d parked off the wall, at least %d in", parked, times.length, fewest) + bad);
     }
+    /** Watches the trigger and the transfer while something else happens. */
+    static final class Gate {
+        /** The transfer pushed while the trigger was partly open. Nothing should ever do that. */ int pushedTooSoon;
+        /** The transfer ran while the trigger was closed. That's picking up. */ boolean heldBalls;
+        boolean opened; double openedAt = -1, fedAt = -1;
+        void look(double t) {
+            boolean open = p.trigger.at < 0.51, closed = p.trigger.at > 0.99, pushing = p.transfer.real() > 0;
+            if (pushing && !open && !closed) pushedTooSoon++;
+            if (pushing && closed) heldBalls = true;
+            if (p.trigger.goal == 0.5 && openedAt < 0) openedAt = t;
+            if (pushing && open && fedAt < 0) fedAt = t;
+            opened |= p.isGateOpen();
+        }
+    }
+    /** Puts a ball right in front of the intake. */
+    static void rollIn() { p.floor.add(new double[]{p.chassis.x + 10 * Math.cos(p.chassis.h), p.chassis.y + 10 * Math.sin(p.chassis.h)}); }
+    static boolean isShut() { return p.trigger.at > 0.99 && p.trigger.lastTold == 1; }
     static void pressA() { press(b -> m.pad1.a = b); }
     static void pressB() { press(b -> m.pad1.b = b); }
     static void pressX() { press(b -> m.pad1.x = b); }
     static void pressY() { press(b -> m.pad1.y = b); }
-    static void clickPark() { press(b -> m.pad1.left_stick_button = b); }
+    static void clickPark() { press(b -> m.clickDriveStick(b)); }
     static void fault(boolean on) { p.pinpoint.fault = on ? DeviceStatus.FAULT_NO_PODS_DETECTED : null; }
 
     static {
         // -------------------------------------------------------------- the turret
-        scenes.put("Turret encoder wire falls out", () -> {
+        withTurret(scenes, "Turret encoder wire falls out", () -> {
             for (double at : new double[]{-1, 0.05, 0.4}) {      // before INIT, while the turret is swinging, and after
                 teleOp(1, true, -35, -50, 60, 4, () -> { if (at < 0) p.turret.encoderPlugged = false; });
                 double t0 = m.time(); pressX();
@@ -126,12 +143,12 @@ public final class Broken {
                 check("No turret, " + (smart ? "smart" : "simple") + " aim, 5 spots: " + (x ? "X" : "B") + " turns the robot and shoots", bad.isEmpty() && in >= 15, shot + " shot, " + in + " in, of 20" + bad);
             }
         });
-        scenes.put("Restart Robot between the programs", () -> {
-            teleOp(3, true, -30, -58, 90, 4, null); run(1, t -> m.pad1.right_stick_x = 0.4f); m.pad1.right_stick_x = 0; run(0.5, null); m.stop(); double angle = p.turretAngle();
+        withTurret(scenes, "Restart Robot between the programs", () -> {
+            teleOp(3, true, -30, -58, 90, 4, null); run(1, t -> m.turnX(0.4f)); m.turnX(0); run(0.5, null); m.stop(); double angle = p.turretAngle();
             for (FakeMotor q : p.all) q.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);        // the hub starts counting at 0 again
             p.world.advance(3); p.broken.clear(); m.init(op = new MainTeleOp(), 0.5, null); r = Bot.of(op);
             check("Restart Robot with the turret turned: it remembers the angle, and INIT says to check it", Math.abs(r.turret.getAngle() - angle) < 0.03 && m.says("robot restarted"), f("turret at %.0f, thinks %.0f", Math.toDegrees(angle), Math.toDegrees(r.turret.getAngle())));
-            m.start(); run(2, t -> m.pad1.right_stick_x = -0.4f); run(2, t -> m.pad1.right_stick_x = 0.4f); m.pad1.right_stick_x = 0; run(0.3, null); pressX(); run(5, null);
+            m.start(); run(2, t -> m.turnX(-0.4f)); run(2, t -> m.turnX(0.4f)); m.turnX(0); run(0.3, null); pressX(); run(5, null);
             check("...and it stays inside its limits and scores", p.shot == 4 && p.hits >= 3 && isSafe(), score() + danger());
         });
 
@@ -146,7 +163,7 @@ public final class Broken {
             teleOp(5, true, -30, -40, 90, 4, () -> p.unconfigure("pinpoint")); double x = p.chassis.x, y = p.chassis.y;
             pressA(); run(1.5, null); pressB(); run(1.5, null); pressX(); run(1.5, null); clickPark(); run(1.5, null); double moved = from(x, y); clickPark();
             check("No Pinpoint: A, B, X and park don't drive off", moved < 2 && isSafe(), f("%.1f in", moved) + danger());
-            run(1, t -> m.pad1.left_stick_y = 0.6f); m.pad1.left_stick_y = 0; check("...and the sticks still drive", from(x, y) > 10, f("%.0f in", from(x, y)));
+            run(1, t -> m.driveY(0.6f)); m.driveY(0); check("...and the sticks still drive", from(x, y) > 10, f("%.0f in", from(x, y)));
         });
         scenes.put("Pinpoint off for a second", () -> {
             for (int plan = 2; plan < 4; plan++) autos("Pinpoint off for 1 s in Auto plan " + plan, plan, new double[]{0.3, 1.5, 3, 4, 5, 7, 9}, 2, at -> t -> fault(t > at && t < at + 1));
@@ -164,12 +181,14 @@ public final class Broken {
             for (int kind = 0; kind < 3; kind++) {
                 teleOp(7, false, kind == 1 ? -25 : -45, kind == 1 ? -60 : -30, 40, 4, null); if (kind == 0) pressA(); else if (kind == 1) pressX(); else clickPark();
                 run(0.4, null); p.pinpoint.powerBlink(0.4); run(7, null); double off = Math.hypot(r.now.pose.x - p.chassis.x, r.now.pose.y - p.chassis.y);
-                check("Pinpoint's power blinks during " + new String[]{"A: shoots all four", "X: shoots all four", "park: stays safe"}[kind], (kind == 2 ? off < 16 || !r.now.poseGood : p.shot == 4 && p.hits >= 2 && r.now.poseGood) && isSafe(), score() + f(", position off by %.1f in", off) + danger());
+                // With no turret the whole robot is turning in that moment, and nobody can say how far it got. Then it has to say it's lost, and stop.
+                boolean gaveUp = !hasTurret && !r.now.poseGood && drivePower() == 0 && m.says("LOST");
+                check("Pinpoint's power blinks during " + new String[]{"A: shoots all four" + (hasTurret ? "" : ", or says it's lost and stops"), "X: shoots all four", "park: stays safe"}[kind], (kind == 2 ? off < 16 || !r.now.poseGood : kind == 0 && gaveUp || p.shot == 4 && p.hits >= 2 && r.now.poseGood) && isSafe(), score() + f(", position off by %.1f in", off) + danger());
             }
         });
         scenes.put("Pod counting backward", () -> {
             for (int kind = 0; kind < 3; kind++) {          // nobody has run Position Check yet, so CHECKED is false
-                final int which = kind; Runnable breakIt = () -> { Settings.Position.CHECKED = false; if (which == 0) p.pinpoint.forwardBackward = true; if (which == 1) p.pinpoint.sidewaysBackward = true; if (which == 2) p.pinpoint.podsSwapped = true; };
+                final int which = kind; Runnable breakIt = () -> { Settings.Position.CHECKED = false; if (which == 0) p.pinpoint.forwardBackward = true; if (which == 1) p.pinpoint.sidewaysBackward = !p.pinpoint.sidewaysBackward; if (which == 2) p.pinpoint.podsSwapped = true; };
                 String what = new String[]{"Forward pod backward", "Sideways pod backward", "Pods swapped"}[kind] + ", not checked yet: ";
                 auto(8 + kind, kind != 1, 3, breakIt, null); double side = p.red ? 1 : -1;
                 check(what + "Auto shoots and doesn't run away", p.hits >= 3 && isSafe() && p.chassis.y * side < -35, score() + f(", top speed %.0f", topSpeed) + danger());
@@ -186,7 +205,8 @@ public final class Broken {
         scenes.put("Backup shots with a wrong position", () -> {
             double[][] spots = {{-12.75, -61.4, 90}, {-61.4, -61.4, 90}, {-61.4, 61.4, -90}};
             for (int i = 0; i < 3; i++) for (boolean red : new boolean[]{true, false}) {
-                teleOp(10 + i, red, spots[i][0], spots[i][1], spots[i][2], 4, null); if (i == 2) p.audienceUp = !red;
+                double[] at = backupSpot(spots[i][0], spots[i][1], spots[i][2], i == 0 ? Settings.Spots.STRAIGHT : i == 1 ? Settings.Spots.HIVE_ON_RIGHT : Settings.Spots.HIVE_ON_LEFT);
+                teleOp(10 + i, red, at[0], at[1], at[2], 4, null); if (i == 2) p.audienceUp = !red;
                 r.position.moveTo(Pose.degrees(40, 30, 200)); m.run(0.3, null); double x = p.chassis.x, y = p.chassis.y;
                 pressY(); if (i == 0) pressA(); else if (i == 1) pressB(); else pressX();
                 run(5, null); check((red ? "Red" : "Blue") + " backup shot " + "ABX".charAt(i) + " with a wrong position", p.shot == 4 && p.hits >= 3 && from(x, y) < 1.5 && isSafe(), score() + danger());
@@ -195,7 +215,7 @@ public final class Broken {
         scenes.put("Rolled by hand between Auto and TeleOp", () -> {
             for (boolean red : new boolean[]{true, false}) {
                 auto(12, red, 2, null, null); double x = p.chassis.x, y = p.chassis.y, h = p.chassis.h; p.broken.clear();
-                for (int i = 1; i <= 100; i++) { p.chassis.x = x + (red ? 0.3 : -0.3) * i; p.chassis.y = y + 0.1 * i; p.chassis.h = h + 0.02 * i; p.world.advance(0.03); }
+                for (int i = 1; i <= 100; i++) { p.chassis.x = x + (red ? 0.3 : -0.3) * i; p.chassis.y = y + 0.1 * i; p.chassis.h = h + 0.005 * i; p.world.advance(0.03); }
                 begin(new MainTeleOp()); run(0.3, null); double off = Math.hypot(r.now.pose.x - p.chassis.x, r.now.pose.y - p.chassis.y);
                 check((red ? "Red" : "Blue") + ", rolled 32 in by hand between Auto and TeleOp: still knows where it is", r.now.poseGood && off < 2, f("off by %.1f in", off));
             }
@@ -205,7 +225,7 @@ public final class Broken {
         scenes.put("One drive motor missing", () -> {
             for (String name : new String[]{"lfm", "lbm", "rfm", "rbm"}) {
                 Runnable breakIt = () -> { for (FakeMotor q : p.all) if (q.name.equals(name)) q.powerPlugged = false; };
-                teleOp(13, true, -45, -45, 60, 4, breakIt); double x = p.chassis.x, y = p.chassis.y; run(1, t -> m.pad1.left_stick_y = 0.7f); m.pad1.left_stick_y = 0; double moved = from(x, y);
+                teleOp(13, true, -45, -45, 60, 4, breakIt); double x = p.chassis.x, y = p.chassis.y; run(1, t -> m.driveY(0.7f)); m.driveY(0); double moved = from(x, y);
                 auto(13, true, 2, breakIt, null);
                 check("The wire of " + name + " fell out: it still drives, and Auto shoots and stays clear of the hive", moved > 8 && p.hits >= 3 && isSafe(), f("drove %.0f in. Auto: ", moved) + score() + (isParked() ? ", parked" : "") + danger());
             }
@@ -267,9 +287,9 @@ public final class Broken {
         });
         scenes.put("Second hub dies", () -> {
             for (int layout = 1; layout <= 2; layout++) {
-                PretendRobot.layout = layout; teleOp(20, true, -40, -55, 90, 4, null); run(0.45, t -> m.pad1.right_stick_x = 0.7f); m.pad1.right_stick_x = 0; p.hub2.silence(999);
+                PretendRobot.layout = layout; teleOp(20, true, -40, -55, 90, 4, null); run(0.45, t -> m.turnX(0.7f)); m.turnX(0); p.hub2.silence(999);
                 run(0.6, null); p.broken.clear();       // for the first moment the code is still waiting for an answer, so nobody can stop the turret
-                double x = p.chassis.x, y = p.chassis.y; run(2, null); boolean said = m.says("hub stopped answering"); run(1, t -> m.pad1.left_stick_y = 0.6f); m.pad1.left_stick_y = 0; double moved = from(x, y);
+                double x = p.chassis.x, y = p.chassis.y; run(2, null); boolean said = m.says("hub stopped answering"); run(1, t -> m.driveY(0.6f)); m.driveY(0); double moved = from(x, y);
                 run(1.5, null); for (int i = 0; i < 5; i++) press(b -> m.pad1.dpad_down = b); run(1.5, null); double most = 0; for (FakeMotor q : p.all) if (q != p.turret) most = Math.max(most, Math.abs(q.real()));
                 String what = layout == 1 ? "The hub with the shooter and turret dies" : "The hub with the wheels dies";
                 check(what + ": it says so, everything stops, and the rest works", said && most == 0 && Math.abs(p.turret.real()) < 0.1 && (layout == 1 ? moved > 10 : p.broken.isEmpty()), f("drove %.0f in, power left %.2f, turret %.2f", moved, most, p.turret.real()) + (layout == 2 ? danger() : ""));
@@ -280,7 +300,7 @@ public final class Broken {
         scenes.put("Lost stop command", () -> {
             double slowest = 0, farthest = 0;
             for (double silent : new double[]{0.2, 0.3, 0.4, 0.6, 1.0}) {
-                teleOp(21, true, -45, -58, 90, 0, null); run(0.4, t -> m.pad1.left_stick_y = -0.8f); p.hub.silence(silent); double back = m.time() + silent; run(silent / 2, null); m.pad1.left_stick_y = 0;
+                teleOp(21, true, -45, -58, 90, 0, null); run(0.4, t -> m.driveY(-0.8f)); p.hub.silence(silent); double back = m.time() + silent; run(silent / 2, null); m.driveY(0);
                 double[] stopped = {99, -99}; run(silent / 2 + 2, t -> { if (t > back && stopped[1] < -90) stopped[1] = p.chassis.y; if (t > back && drivePower() == 0) stopped[0] = Math.min(stopped[0], t - back); });
                 slowest = Math.max(slowest, stopped[0]); farthest = Math.max(farthest, p.chassis.y - stopped[1]);
             }
@@ -288,12 +308,125 @@ public final class Broken {
         });
 
         // -------------------------------------------------------------- the drivers
-        scenes.put("START + A", () -> {
+        withTurret(scenes, "START + A", () -> {
             teleOp(22, true, -30, -50, 60, 4, null); run(1, null); m.stop(); double real = p.turretAngle(); p.world.advance(1);
             m.init(op = new MainTeleOp(), 0.3, null); r = Bot.of(op); m.pad1.start = m.pad1.a = true; for (int i = 0; i < 100; i++) m.tap(g -> { }, g -> { });
             check("START + A held in INIT keeps the turret's front", Math.abs(r.turret.getAngle() - real) < 0.05, f("turret at %.0f, thinks %.0f", Math.toDegrees(real), Math.toDegrees(r.turret.getAngle())));
             double x = p.chassis.x, y = p.chassis.y; Pose before = r.now.pose; m.start(); run(3, null); m.pad1.start = m.pad1.a = false; run(1, null);
             check("START + A held as the match starts: no mode, no reset, no driving", mode().equals("DRIVE") && from(x, y) < 0.5 && r.now.pose.distanceTo(before) < 1 && p.shot == 0, mode() + f(", moved %.1f in, position moved %.1f in", from(x, y), r.now.pose.distanceTo(before)));
+        });
+
+        // -------------------------------------------------------------- the trigger
+        scenes.put("Trigger holds the balls while picking up", () -> {
+            for (int kind = 0; kind < 3; kind++) {
+                teleOp(30 + kind, kind != 1, -40, -45, 90, 1, null); boolean closed = isShut(); Gate gate = new Gate(); press(b -> m.pad1.right_bumper = b); run(0.6, gate::look);
+                for (int i = 0; i < 3; i++) { rollIn(); run(1.2, gate::look); p.floor.clear(); }
+                run(1, gate::look);
+                check("Picking up " + (kind + 1) + ": the wheel is warm, the transfer runs, and no ball reaches the wheel", closed && p.onBoard == 4 && p.shot == 0 && p.wheelRpm() > 1000 && gate.heldBalls && !gate.opened && gate.pushedTooSoon == 0 && isSafe(),
+                        f("%d on board, %d shot, wheel %.0f, transfer ran %b, trigger opened %b", p.onBoard, p.shot, p.wheelRpm(), gate.heldBalls, gate.opened) + danger());
+                check("...and once it's full, the transfer stops", p.transfer.real() == 0, "");
+            }
+        });
+        scenes.put("Feeding waits for the trigger", () -> {
+            String[] how = {"A", "X", "B", "backup shot A", "the right trigger"};
+            for (int kind = 0; kind < how.length; kind++) {
+                teleOp(33 + kind, kind % 2 == 0, -12.75, -61, 90, 4, null); Gate gate = new Gate(); if (kind == 3) pressY(); run(0.1, gate::look); final int which = kind; double t0 = m.time();
+                run(0.1, t -> { gate.look(t); if (which == 0 || which == 3) m.pad1.a = true; if (which == 1) m.pad1.x = true; if (which == 2) m.pad1.b = true; if (which == 4) m.pad1.right_trigger = 1; });
+                m.pad1.a = m.pad1.x = m.pad1.b = false; run(5, gate::look); m.pad1.right_trigger = 0; run(1, null); if (which == 2) { pressB(); run(0.6, null); }
+                check("With " + how[kind] + " the trigger opens right away, and nothing gets fed until it's open", p.shot == 4 && p.hits >= 3 && gate.openedAt - t0 < 0.05 && gate.fedAt - gate.openedAt >= 0.25 && gate.pushedTooSoon == 0 && isSafe(),
+                        score() + f(", opened after %.2f s, fed after %.2f s, pushed too soon %d times", gate.openedAt - t0, gate.fedAt - t0, gate.pushedTooSoon) + danger());
+                check("...and it closes when the shooting stops", isShut() && p.transfer.real() == 0, f("trigger at %.2f, transfer %.1f", p.trigger.at, p.transfer.real()));
+            }
+        });
+        scenes.put("Trigger and the intake together", () -> {
+            // B with the intake on: balls come in while it waits for a good shot, and between the shots
+            teleOp(38, true, -20, -56, 80, 2, null); Gate gate = new Gate(); press(b -> m.pad1.right_bumper = b); pressB(); double[] next = {0}, wanted = {-9}; int[] early = {0}; run(0.5, null);
+            run(20, t -> { gate.look(t); if (r.wantsToFeed()) wanted[0] = t; if (p.trigger.goal < 1 && t - wanted[0] > 0.6 && r.intake.getState() == Intake.State.IN) early[0]++; if (t > next[0]) { next[0] = t + 2.7; p.floor.clear(); rollIn(); } });
+            check("B with the intake on: it opens only when the shot is ready, and never pushes too soon", p.shot >= 8 && p.hits >= 0.75 * p.shot && gate.heldBalls && gate.opened && gate.pushedTooSoon == 0 && early[0] == 0 && isSafe(), score() + f(", pushed too soon %d, opened too early %d", gate.pushedTooSoon, early[0]) + danger());
+            // on the wrong side of the hive nothing can be ready, so nothing may leave
+            teleOp(39, true, -20, 45, -90, 2, null); Gate shut = new Gate(); press(b -> m.pad1.right_bumper = b); pressB(); for (int i = 0; i < 4; i++) { rollIn(); run(0.8, shut::look); p.floor.clear(); }
+            check("B on the wrong side with the intake on: it fills up and nothing gets out", p.onBoard == 4 && p.shot == 0 && isSafe(), p.onBoard + " on board, " + score() + danger());
+        });
+        scenes.put("Trigger closes", () -> {
+            teleOp(40, true, -12.75, -61, 90, 4, null); pressX(); run(0.75, null); boolean open = p.isGateOpen(); pressX(); run(0.35, null); int shot = p.shot; boolean shut = isShut(); run(1, null);
+            check("X again in the middle of shooting: the trigger closes and nothing more comes out", open && shut && p.shot == shot && p.shot < 4, score());
+            press(b -> m.pad1.right_bumper = b); run(1, null); check("...and then picking up still doesn't shoot any", p.shot == shot, score()); press(b -> m.pad1.right_bumper = b);
+            pressX(); run(0.6, null); m.stop(); check("Stop while it's shooting: the last thing the trigger hears is close", p.trigger.lastTold == 1, f("told %.2f", p.trigger.lastTold));
+            p.world.advance(1); p.broken.clear(); p.trigger.at = 0.5; m.init(op = new MainTeleOp(), 0.5, null); check("INIT closes a trigger that somebody left open, and tells it only once", isShut() && p.trigger.commandsSent == 1 && p.broken.isEmpty(), f("at %.2f, told %d times", p.trigger.at, p.trigger.commandsSent) + danger());
+            auto(40, true, 3, null, null); check("Auto ends with the trigger closed", p.trigger.lastTold == 1 && p.hits >= 6, score());
+        });
+        scenes.put("Slow trigger", () -> {
+            // it takes 1.7 seconds, longer than it takes to call the robot empty
+            teleOp(41, true, -12.75, -61, 90, 4, () -> { p.trigger.speed = 0.3; p.trigger.at = 1; Settings.Trigger.SECONDS = 1.8; }); run(2, null); Gate gate = new Gate(); pressA(); run(6, gate::look);
+            check("A very slow trigger: it doesn't call itself empty while it waits", p.shot == 4 && p.hits >= 3 && gate.pushedTooSoon == 0 && isSafe(), score() + danger());
+        });
+        scenes.put("Hub quiet while the trigger moves", () -> {
+            for (boolean opening : new boolean[]{true, false}) {
+                PretendRobot.layout = 1; teleOp(42, true, -12.75, -61, 90, 4, null); PretendRobot.layout = 0; if (!opening) { pressX(); run(0.4, null); }
+                p.hub2.silence(0.9); pressX(); run(1.2, null); double goal = p.trigger.goal;
+                check("The hub was quiet when the trigger should " + (opening ? "open" : "close") + ": it gets told again", goal == (opening ? 0.5 : 1), f("going to %.2f", goal));
+            }
+        });
+        scenes.put("No trigger", () -> {
+            for (boolean blank : new boolean[]{false, true}) {
+                String name = blank ? "Trigger name left blank" : "Trigger missing from the configuration";
+                teleOp(43, true, -40, -45, 60, 1, () -> { p.unconfigure("Trigger"); if (blank) Settings.Names.TRIGGER = ""; }); boolean says = m.says("No servo called \"Trigger\"");
+                double x = p.chassis.x, y = p.chassis.y; run(0.6, t -> m.driveY(-0.5)); m.driveY(0); run(0.3, null); check(name + (blank ? ": no warning" : ": it says so") + ", and it drives", says == !blank && from(x, y) > 8, f("%.0f in", from(x, y)));
+                press(b -> m.pad1.right_bumper = b); run(0.5, null); boolean[] ran = {false}; for (int i = 0; i < 3; i++) { rollIn(); run(0.8, t -> ran[0] |= p.transfer.real() > 0); p.floor.clear(); }
+                check(name + ": the transfer stays off while picking up, so no ball reaches the wheel", p.onBoard == 4 && p.shot == 0 && !ran[0], p.onBoard + " on board, " + score());
+                pressA(); run(6, null); check(name + ": A still shoots them all", p.shot == 4 && p.hits >= 3 && isSafe(), score() + danger());
+                auto(43, false, 3, () -> { p.unconfigure("Trigger"); if (blank) Settings.Names.TRIGGER = ""; }, null); check(name + ": Auto still scores", p.hits >= 6 && isSafe(), score() + danger());
+            }
+        });
+        scenes.put("Test programs and the trigger", () -> {
+            reset(); p = new PretendRobot(44); m = new Match(p); p.place(-12.75, -45, 90); Gate gate = new Gate(); m.init(new CountShots(), 0.4, null); m.start(); run(0.2, gate::look);
+            int all = 0; for (int i = 0; i < 2; i++) { p.onBoard = 4; pressA(); run(1, gate::look); m.runUntil(12, () -> { gate.look(m.time()); return m.says("A = shoot"); }); all += p.shot; p.shot = 0; } run(0.5, null);
+            check("3 Count Shots: shoots all four, twice, and closes the trigger again", all == 8 && p.onBoard == 0 && gate.pushedTooSoon == 0 && isShut(), all + " shot"); m.stop();
+            reset(); p = new PretendRobot(45); m = new Match(p); p.place(-12.75, -45, 90); Gate hold = new Gate(); m.init(new CountIntake(), 0.4, null); m.start(); run(0.2, null); pressA(); run(0.8, hold::look); for (int i = 0; i < 4; i++) { rollIn(); run(0.8, hold::look); p.floor.clear(); }
+            check("4 Count Intake: takes four in, and the trigger stays closed", p.onBoard == 4 && p.shot == 0 && !hold.opened, p.onBoard + " on board, " + p.shot + " shot"); m.stop();
+            reset(); p = new PretendRobot(46); m = new Match(p); p.place(-12.75, -61.4, 90); p.weight = -1000; Gate one = new Gate(); m.init(new TuneShots(), 0.4, null); m.start(); run(0.2, null); String shots = "";
+            for (int i = 0; i < 6; i++) { p.onBoard = 1; int before = p.shot; pressA(); double limit = m.time() + 9; while (!m.says("WHAT DID IT DO") && m.time() < limit) run(0.1, one::look); run(0.7, null); shots += p.shot - before + " "; boolean shut = isShut(); if (!shut) shots += "OPEN "; press(b -> m.pad1.dpad_right = b); }
+            check("8 Shot Tuner: one ball every time, and the trigger closes behind it", shots.equals("1 1 1 1 1 1 ") && one.pushedTooSoon == 0, shots); m.stop();
+            reset(); p = new PretendRobot(47); m = new Match(p); p.place(-12.75, -45, 90); p.onBoard = 4; m.init(new ShooterTuner(), 0.4, null); m.start(); run(0.2, null); pressA(); run(20, null);
+            check("2 Shooter Tuner with four balls on board: none of them come out", p.shot == 0 && p.wheelRpm() > 500, p.shot + " shot, wheel " + Math.round(p.wheelRpm())); m.stop();
+        });
+
+        // -------------------------------------------------------------- the sticks, and what our real turret has
+        scenes.put("Sticks both ways", () -> {
+            for (boolean right : new boolean[]{true, false}) {
+                String which = right ? "Right stick drives" : "Left stick drives";
+                teleOp(50, true, -45, -45, 90, 0, () -> Settings.Drive.RIGHT_STICK_DRIVES = right); double x = p.chassis.x, y = p.chassis.y;
+                run(0.5, t -> { if (right) m.pad1.right_stick_y = -0.5f; else m.pad1.left_stick_y = -0.5f; }); m.pad1.right_stick_y = m.pad1.left_stick_y = 0; run(0.4, null); double up = p.chassis.y - y, off = Math.abs(p.chassis.x - x);
+                x = p.chassis.x; run(0.5, t -> { if (right) m.pad1.right_stick_x = 0.6f; else m.pad1.left_stick_x = 0.6f; }); m.pad1.right_stick_x = m.pad1.left_stick_x = 0; run(0.4, null); double side = p.chassis.x - x;
+                double h = p.chassis.h; run(0.4, t -> { if (right) m.pad1.left_stick_x = 0.5f; else m.pad1.right_stick_x = 0.5f; }); m.pad1.right_stick_x = m.pad1.left_stick_x = 0; run(0.4, null); double turned = Math.toDegrees(p.chassis.h - h);
+                check(which + ": up is forward, right is right, and the other stick turns right", up > 5 && off < 2 && side > 4 && turned < -20, f("%.0f in forward, %.0f in right, turned %.0f", up, side, turned));
+                y = p.chassis.y; x = p.chassis.x; run(0.5, t -> { if (right) m.pad1.left_stick_y = -1; else m.pad1.right_stick_y = -1; }); m.pad1.right_stick_y = m.pad1.left_stick_y = 0; check(which + ": the turning stick's up and down do nothing", from(x, y) < 0.5, f("%.1f in", from(x, y)));
+                press(b -> { if (right) m.pad1.left_stick_button = b; else m.pad1.right_stick_button = b; }); String other = mode(); press(b -> { if (right) m.pad1.right_stick_button = b; else m.pad1.left_stick_button = b; });
+                check(which + ": clicking it parks, clicking the other one doesn't", other.equals("DRIVE") && mode().equals("PARK"), other + ", then " + mode()); run(0.3, null);
+                run(0.2, t -> { if (right) m.pad1.right_stick_y = 0.8f; else m.pad1.left_stick_y = 0.8f; }); boolean back = mode().equals("DRIVE"); m.pad1.right_stick_y = m.pad1.left_stick_y = 0; run(0.2, null); m.clickDriveStick(true); run(0.1, null); m.clickDriveStick(false); run(0.3, null); boolean parking = mode().equals("PARK");
+                run(0.2, t -> { if (right) m.pad1.left_stick_x = 0.8f; else m.pad1.right_stick_x = 0.8f; }); check(which + ": pushing either one takes control back", back && parking && mode().equals("DRIVE"), back + " " + parking + " " + mode()); m.pad1.right_stick_x = m.pad1.left_stick_x = 0;
+            }
+        });
+        scenes.put("The turret's two servos", () -> {
+            for (boolean hold : new boolean[]{false, true}) {
+                teleOp(51, true, -12.75, -61, 90, 4, () -> Settings.Turret.HOLD_TURRET_STILL = hold); boolean now = p.spinners[0].isHolding() && p.spinners[1].isHolding(), any = p.spinners[0].isHolding() || p.spinners[1].isHolding(); boolean[] turned = {false};
+                pressA(); run(4, t -> turned[0] |= p.spinners[0].isTurning() || p.spinners[1].isTurning()); boolean still = p.spinners[0].isHolding() && p.spinners[1].isHolding();
+                check("HOLD_TURRET_STILL " + hold + ": the two servos " + (hold ? "hold still from START on" : "never get told anything"), (hold ? now && still : !any && !p.spinners[0].isHolding()) && !turned[0] && p.hits >= 3 && isSafe(), score() + danger()); m.stop();
+                p.broken.clear(); m.init(op = new MainTeleOp(), 0.5, null); check("...and not in INIT", !p.spinners[0].isHolding() && p.broken.isEmpty(), danger());
+            }
+            teleOp(51, true, -40, -45, 90, 0, () -> { Settings.Turret.HOLD_TURRET_STILL = true; p.unconfigure("Turret1"); }); check("HOLD_TURRET_STILL with a servo missing: it says so and carries on", m.says("Turret1") && p.spinners[1].isHolding(), "");
+        });
+        scenes.put("Our real robot", () -> {
+            boolean had = hasTurret; hasTurret = false; double[][] spots = {{-12.75, -58, 90}, {-40, -45, 0}, {5, -55, 200}, {-55, -30, 90}};
+            try {
+                for (int i = 0; i < spots.length; i++) {
+                    teleOp(52 + i, i % 2 == 0, spots[i][0], spots[i][1], spots[i][2], 4, null); if (i == 0) { boolean clean = !m.says("No motor") && !m.says("No servo"); check("Our real robot, with the names in Settings: nothing is missing", clean && m.says("Not using a turret"), clean ? "" : "" + m.screen); }
+                    pressA(); run(6, null); check(f("Our real robot: A from %.0f, %.0f facing %.0f scores", spots[i][0], spots[i][1], spots[i][2]), p.shot == 4 && p.hits >= 3 && isSafe(), score() + danger());
+                }
+                for (int plan = 1; plan < 5; plan++) { auto(56 + plan, plan % 2 == 0, plan, null, null); check("Our real robot: Auto plan " + plan + " scores", p.hits >= (plan > 2 ? 6 : 3) && isSafe() && (plan < 2 || isParked()), score() + danger()); }
+                reset(); p = new PretendRobot(57); m = new Match(p); p.place(-40, -45, 90); m.init(new TurretCheck(), 0.4, null); boolean before = m.says("Skip this one"); m.start(); Random random = new Random(57); for (int i = 0; i < 40; i++) { mash(m.pad1, random); run(0.1, null); }
+                check("Our real robot: 7 Turret Check says to skip it, and does nothing", before && m.says("This robot has no turret motor in Settings. Skip this one.") && isSafe(), String.join(" / ", m.screen)); m.stop();
+            } finally { hasTurret = had; }
         });
 
         // -------------------------------------------------------------- every program
@@ -305,7 +438,7 @@ public final class Broken {
             }
         });
         scenes.put("Every program with things missing", () -> {
-            String[] missing = {"nothing", "everything", "Control Hub", "lfm", "rbm", "intake", "transfer", "sr", "sl", "turret", "pinpoint"};
+            String[] missing = {"nothing", "everything", "Control Hub", "lfm", "rbm", "Intake", "Transfer", "LeftShooter", "RightShooter", "turret", "Trigger", "Turret1", "pinpoint"};
             for (Class<?> type : programs()) {
                 String bad = "";
                 for (int k = 0; k < missing.length; k++) {
@@ -346,20 +479,19 @@ public final class Broken {
     static void mash(Gamepad g, Random random) {
         g.a = random.nextInt(3) == 0; g.b = random.nextInt(4) == 0; g.x = random.nextInt(4) == 0; g.y = random.nextInt(5) == 0; g.start = random.nextInt(8) == 0; g.back = random.nextInt(8) == 0;
         g.dpad_up = random.nextInt(4) == 0; g.dpad_down = random.nextInt(4) == 0; g.dpad_left = random.nextInt(4) == 0; g.dpad_right = random.nextInt(4) == 0;
-        g.left_bumper = random.nextInt(5) == 0; g.right_bumper = random.nextInt(4) == 0; g.left_stick_button = random.nextInt(8) == 0; g.right_trigger = random.nextInt(3) == 0 ? 1 : 0;
-        g.left_stick_x = 2 * random.nextFloat() - 1; g.left_stick_y = 2 * random.nextFloat() - 1; g.right_stick_x = 2 * random.nextFloat() - 1;
+        g.left_bumper = random.nextInt(5) == 0; g.right_bumper = random.nextInt(4) == 0; g.left_stick_button = random.nextInt(8) == 0; g.right_stick_button = random.nextInt(8) == 0; g.right_trigger = random.nextInt(3) == 0 ? 1 : 0;
+        g.left_stick_x = 2 * random.nextFloat() - 1; g.left_stick_y = 2 * random.nextFloat() - 1; g.right_stick_x = 2 * random.nextFloat() - 1; g.right_stick_y = 2 * random.nextFloat() - 1;
     }
 
     public static void main(String[] a) throws Exception {
         Measured.file = File.createTempFile("measured", ".txt"); Measured.file.delete();
-        // What "2 Shooter Tuner" finds on the pretend robot. With a dead encoder, the robot has nothing else to go by.
-        Settings.Shooter.KS = FakeMotor.COASTS ? 0.422 : 0.618; Settings.Shooter.KV = FakeMotor.COASTS ? 0.002027 : 0.001956; Settings.Shooter.KA = FakeMotor.COASTS ? 0.002237 : 0.00204;
+        shooterTuned();         // with a dead encoder, the robot has nothing else to go by
         new PretendRobot(0); rememberSettings();
         int part = a.length > 0 ? Integer.parseInt(a[0]) : 0, parts = a.length > 1 ? Integer.parseInt(a[1]) : 1, k = 0; String only = a.length > 2 ? a[2] : null;
         for (Map.Entry<String, Scene> s : scenes.entrySet()) {
             if (only != null ? !s.getKey().toLowerCase().contains(only.toLowerCase()) : k++ % parts != part) continue;
             long start = System.nanoTime();
-            try { s.getValue().run(); } catch (Throwable t) { check(s.getKey(), false, t + " at " + where(t)); }
+            play(s.getKey(), s.getValue(), Broken::where);
             if (System.getProperty("times") != null) System.out.printf("      %.1f s  %s%n", (System.nanoTime() - start) / 1e9, s.getKey());
         }
         System.out.println(passed + " passed, " + failed + " failed");

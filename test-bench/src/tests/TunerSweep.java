@@ -14,7 +14,7 @@ public final class TunerSweep {
         for (boolean one : new boolean[]{a[0].equals("1")}) for (double inertia : new double[]{2.5e-4, 5e-4, 1e-3, 2e-3}) for (double rub : new double[]{0.01, 0.03}) for (double drag : new double[]{2e-5, 1e-4}) {
             Measured.forgetAll(); Settings.Shooter.KS=ks0; Settings.Shooter.KV=kv0; Settings.Shooter.KA=ka0; Settings.Shooter.KP=kp0;
             PretendRobot p = new PretendRobot(1); p.wheel.inertia = inertia; p.wheel.rubNm = rub; p.wheel.dragNmPerRadS = drag;
-            if (one) { p.unconfigure("sl"); p.helper.powerPlugged = false; Settings.Names.SHOOTER_HELPER=""; } else Settings.Names.SHOOTER_HELPER="sl";
+            if (one) { p.unconfigure("RightShooter"); p.helper.powerPlugged = false; Settings.Names.SHOOTER_HELPER=""; } else Settings.Names.SHOOTER_HELPER="RightShooter";
             MotorSpec s = p.shooter.spec; int n = one ? 1 : 2; double rad = 2*Math.PI/60;
             double ks = rub * s.ohms / s.kt / n, kv = (s.ke + drag * s.ohms / s.kt / n) * rad, ka = inertia * rad * s.ohms / s.kt / n;
             Match m = new Match(p); p.place(-12.75, -45, 90); m.init(new ShooterTuner(), 0.3, null); m.start(); m.run(0.2, null); m.run(0.1, t -> m.pad1.a = true); m.run(0.1, t -> m.pad1.a = false); m.run(75, null);

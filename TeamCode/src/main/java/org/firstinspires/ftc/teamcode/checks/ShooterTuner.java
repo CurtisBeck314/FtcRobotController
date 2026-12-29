@@ -13,6 +13,7 @@ import org.firstinspires.ftc.teamcode.robot.Robot;
  * Finds the shooter's numbers (KS, KV, KA, KP and COAST) by itself. Takes about 25 seconds.
  *
  * NO BALLS IN IT. HANDS, HAIR AND STRINGS AWAY FROM THE WHEEL.
+ * (The trigger stays closed the whole time, so a ball that's still in the transfer can't get to the wheel.)
  *
  *   A   start
  *   B   stop

@@ -6,7 +6,10 @@ import org.firstinspires.ftc.teamcode.Settings;
 
 import java.util.List;
 
-/** Carries balls from the intake up into the shooter. */
+/**
+ * Carries balls from the intake up into the shooter. The trigger sits between this and the wheel, so PICKUP is only for
+ * when it's closed, and FEED is only for when it's open. Robot.act() takes care of that.
+ */
 public final class Transfer {
     public enum State { OFF, PICKUP, FEED, OUT }
 

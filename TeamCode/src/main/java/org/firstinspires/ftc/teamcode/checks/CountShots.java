@@ -19,6 +19,8 @@ import org.firstinspires.ftc.teamcode.robot.ShotCounter;
  *   B               stop
  *   Y               the number of balls was wrong, forget that round
  *
+ * The trigger opens while the wheel spins up, and closes again after the round. So it's closed while you load.
+ *
  * Do it three or more times. It records the wheel's speed during each round, then replays the recording with
  * lots of different numbers and keeps the ones that count right every time. It uses the one in the
  * middle, because that has the most room for error on both sides.
@@ -79,6 +81,7 @@ public class CountShots extends OpMode {
         robot.look();
         if (gamepad1.bWasPressed()) goTo(Step.WAIT);
         boolean aPressed = gamepad1.aWasPressed() && !gamepad1.start;      // START + A is for connecting a gamepad
+        robot.setFeedSoon(step != Step.WAIT);       // so the trigger is already open when we start feeding
 
         switch (step) {
             case WAIT:

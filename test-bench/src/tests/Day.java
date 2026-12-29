@@ -24,32 +24,31 @@ public final class Day {
     // ---- three robots
     static double restVolts; static int spyAt;
     static void build() {
+        if (kind != 0) Settings.Names.TURRET_MOTOR = "turret";      // robot 0 is the real one, and it has no turret motor
         p = new PretendRobot(seed * 10 + kind); Settings.Turret.CHECKED = Settings.Position.CHECKED = false;
         luck = PretendRobot.random(seed * 100 + kind); restVolts = 13.2;
         if (kind == 1) {        // turret on a 5.2 motor and a big ring, wired the other way. Light balls, fast shooter, flat. Forward pod and shooter encoder reversed
             gear(5.2, 10); p.turret.mounted = -1; p.turretLimit = Math.toRadians(150);
-            p.pinpoint.podLeft = 5.5; p.pinpoint.podForward = -3.2; p.pinpoint.forwardBackward = true; p.pinpoint.headingDriftPerTurn = Math.toRadians(1.5);
+            p.pinpoint.podLeft = 5.5; p.pinpoint.podForward = -3.2; p.pinpoint.forwardBackward = true; p.pinpoint.sidewaysBackward = false; p.pinpoint.headingDriftPerTurn = Math.toRadians(1.5);
             p.speedError = 0.09; p.launchDegrees = 58; p.wheel.inertia = 9e-4; p.ballJoules = 0.8; p.world.battery.ohms = 0.15;
             p.shooter.encoderBackward = !Boolean.getBoolean("straight");
         } else if (kind == 2) { // slow strong turret, much farther left than right. Heavy balls, heavy wheel. Sideways pod reversed. Shooter motors wired backward
             gear(26.9, 6); p.turretLimit = Math.toRadians(175); p.turretLimitRight = Math.toRadians(80); p.turret.spec = MotorSpec.goBilda(26.9);
             p.pinpoint.podLeft = -4; p.pinpoint.podForward = 6; p.pinpoint.sidewaysBackward = true; p.pinpoint.headingDriftPerTurn = Math.toRadians(-1);
             p.speedError = -0.10; p.launchDegrees = 65; p.wheel.inertia = 1.6e-3; p.wheel.rubNm = 0.02; p.ballJoules = 2.2; p.world.battery.ohms = 0.13; p.chassis.mass = 16;
-            p.shooter.mounted = -1; p.helper.mounted = 1; p.exitHeight = 14;
+            p.shooter.mounted = p.helper.mounted = -1; p.exitHeight = 14;
         } else if (kind == 3) { // little travel, one shooter motor, no encoder wire on the intake, drive motors all the other way around, two hubs
             gear(19.2, 4); p.turretLimit = Math.toRadians(65); p.turret.mounted = -1;
             p.pinpoint.podLeft = 7; p.pinpoint.podForward = 2; p.pinpoint.forwardBackward = p.pinpoint.sidewaysBackward = true;
-            p.speedError = 0.03; p.launchDegrees = 63; p.wheel.inertia = 4e-4; p.ballJoules = 1.2; p.unconfigure("sl"); p.helper.powerPlugged = false; p.intake.encoderPlugged = false;
+            p.speedError = 0.03; p.launchDegrees = 63; p.wheel.inertia = 4e-4; p.ballJoules = 1.2; p.unconfigure("RightShooter"); p.helper.powerPlugged = false; p.intake.encoderPlugged = false;
             for (FakeMotor q : new FakeMotor[]{p.lf, p.lb, p.rf, p.rb}) q.mounted = -q.mounted; p.chassis.mass = 11;
-        } else {                // the one Settings.java describes
-            p.pinpoint.podLeft = 2; p.pinpoint.podForward = -3;
-        }
+        }                       // and robot 0 is the one Settings.java describes
         p.world.battery.restVolts = restVolts; m = new Match(p);
     }
     static void gear(double motor, double ring) { p.turretGear = ring; p.turret.spec = MotorSpec.goBilda(motor); p.turretSpin.inertia = 0.03 / (ring * ring) + 2e-5 * motor * motor / 20; }
     /** What the student typed into Settings.java after 1 Motor Check. */
     static void typedCode() {
-        if (kind == 2) { Settings.Names.SHOOTER_REVERSED = true; Settings.Names.SHOOTER_HELPER_REVERSED = false; }
+        if (kind == 2) Settings.Names.SHOOTER_REVERSED = Settings.Names.SHOOTER_HELPER_REVERSED = true;
         if (kind == 3) { Settings.Names.SHOOTER_HELPER = ""; Settings.Names.LEFT_FRONT_REVERSED = Settings.Names.LEFT_BACK_REVERSED = false; Settings.Names.RIGHT_FRONT_REVERSED = Settings.Names.RIGHT_BACK_REVERSED = true; }
     }
 
@@ -83,7 +82,7 @@ public final class Day {
         for (int round = 0; round < 3; round++) { p.onBoard = 0; tapA(); m.run(1.0, null); for (int b = 0; b < 4; b++) { feed(); m.run(0.5 + 0.8 * luck.nextDouble(), null); } tapA(); m.run(0.3, null); say("   took " + p.onBoard + ", " + String.join(" / ", m.screen).replace("\n", " ")); }
         p.onBoard = 0; tap(b -> m.pad1.x = b); m.run(0.8, null); for (int b = 0; b < 7 && !m.says("Counted four"); b++) { feed(); m.run(0.7, null); } p.floor.clear(); screen("4 Count Intake, X"); check("stops at four", p.onBoard == 4, "really has " + p.onBoard); end(); p.onBoard = 0;
     }
-    static void straight(boolean left, double inches) { double x = p.chassis.x, y = p.chassis.y, h = p.chassis.h; m.runUntil(0.02, () -> false); double end = p.world.t + 8; while (Math.hypot(p.chassis.x - x, p.chassis.y - y) < inches && p.world.t < end) m.run(0.02, t -> { double turn = Pose.wrap(h - p.chassis.h); m.pad1.right_stick_x = (float) (-2 * turn); if (left) m.pad1.left_stick_x = -0.9f; else m.pad1.left_stick_y = -0.9f; }); m.pad1.left_stick_x = m.pad1.left_stick_y = m.pad1.right_stick_x = 0; m.run(0.6, null); }
+    static void straight(boolean left, double inches) { double x = p.chassis.x, y = p.chassis.y, h = p.chassis.h; m.runUntil(0.02, () -> false); double end = p.world.t + 8; while (Math.hypot(p.chassis.x - x, p.chassis.y - y) < inches && p.world.t < end) m.run(0.02, t -> { double turn = Pose.wrap(h - p.chassis.h); m.turnX((-2 * turn)); if (left) m.driveX(-0.9f); else m.driveY(-0.9f); }); letGo(); m.run(0.6, null); }
     /** Do parts 1 and 2 the way the screen says. */
     static void part12(boolean left) {
         for (int again = 0; again < 4; again++) { tapA(); straight(left, 24); tapA(); String s = m.screen.get(m.screen.size() - 1); say("   " + (left ? "LEFT: " : "FORWARD: ") + String.join(" / ", m.screen)); if (m.says("GOOD.")) return; carry(p.chassis.x, p.chassis.y - 0, Math.toDegrees(p.chassis.h)); }
@@ -93,23 +92,23 @@ public final class Day {
         carry(0, 0, 0); begin(new PositionCheck(), "5 Position Check"); part12(false); tap(b -> m.pad1.dpad_down = b); part12(true); tap(b -> m.pad1.dpad_down = b);
         for (int twice = 0; twice < 2; twice++) { double t0 = m.time(); m.run(40, t -> { boolean done = t - t0 > 1 && !m.says("Keep holding A"); m.pad1.a = !done; if (done) spun = true; }); m.pad1.a = false; m.run(0.3, null); screen("SPIN " + (twice + 1)); }
         check("pods", Math.abs(Settings.Position.FORWARD_POD_LEFT_MM - p.pinpoint.podLeft * 25.4) < 6 && Math.abs(Settings.Position.SIDEWAYS_POD_FORWARD_MM - p.pinpoint.podForward * 25.4) < 6, f("real %.0f and %.0f", p.pinpoint.podLeft * 25.4, p.pinpoint.podForward * 25.4));
-        tap(b -> m.pad1.dpad_down = b); double h0 = p.chassis.h; tapA(); m.run(30, t -> { double left = h0 + 5 * 2 * Math.PI - p.chassis.h; m.pad1.right_stick_x = (float) -Math.max(-0.8, Math.min(0.8, left * 1.0 + 0.25 * Math.signum(left))); if (Math.abs(left) < 0.005) m.pad1.right_stick_x = 0; }); m.pad1.right_stick_x = 0; m.run(0.3, null); p.chassis.h = h0 + 5 * 2 * Math.PI + Math.toRadians(0.4) * luck.nextGaussian(); m.run(0.1, null); tapA(); screen("TURNS");
+        tap(b -> m.pad1.dpad_down = b); double h0 = p.chassis.h; tapA(); m.run(30, t -> { double left = h0 + 5 * 2 * Math.PI - p.chassis.h; m.turnX(-Math.max(-0.8, Math.min(0.8, left * 1.0 + 0.25 * Math.signum(left)))); if (Math.abs(left) < 0.005) m.turnX(0); }); m.turnX(0); m.run(0.3, null); p.chassis.h = h0 + 5 * 2 * Math.PI + Math.toRadians(0.4) * luck.nextGaussian(); m.run(0.1, null); tapA(); screen("TURNS");
         double real = 1 / (1 + p.pinpoint.headingDriftPerTurn / 2 / Math.PI); check("yaw scale", Math.abs(Settings.Position.YAW_SCALE / real - 1) < 0.001, f("real %.5f", real));
         tap(b -> m.pad1.dpad_down = b); double x0 = p.chassis.x, y0 = p.chassis.y, hh = p.chassis.h; tapA(); goal = new double[]{x0, y0}; m.run(50, t -> { if (Math.hypot(goal[0] - p.chassis.x, goal[1] - p.chassis.y) < 4) goal = new double[]{-40 + 80 * luck.nextDouble(), -40 + 80 * luck.nextDouble(), 360 * luck.nextDouble()}; steer(goal[0], goal[1], goal.length > 2 ? goal[2] : 0, 1); });
         m.run(8, t -> steer(x0, y0, Math.toDegrees(hh), 1)); letGo(); m.run(0.5, null); say(f("   ended %.1f in away", Math.hypot(p.chassis.x - x0, p.chassis.y - y0))); tapA(); screen("DRIFT"); end();
     }
     static boolean spun; static double[] goal;
-    static void letGo() { m.pad1.left_stick_x = m.pad1.left_stick_y = m.pad1.right_stick_x = 0; }
+    static void letGo() { m.driveX(0); m.driveY(0); m.turnX(0); }
     /** A driver who can see the robot. */
     static void steer(double x, double y, double deg, double most) {
         double dx = x - p.chassis.x, dy = y - p.chassis.y, far = Math.hypot(dx, dy), d = Math.atan2(dy, dx) - p.chassis.h, push = Math.min(most, far / 14 + (far > 0.7 ? 0.12 : 0)), turn = Pose.wrap(Math.toRadians(deg) - p.chassis.h);
-        m.pad1.left_stick_y = (float) (-push * Math.cos(d)); m.pad1.left_stick_x = (float) (-push * Math.sin(d)); m.pad1.right_stick_x = (float) -Math.max(-0.8, Math.min(0.8, 1.2 * turn + (Math.abs(turn) > 0.03 ? 0.1 * Math.signum(turn) : 0)));
+        m.driveY((-push * Math.cos(d))); m.driveX((-push * Math.sin(d))); m.turnX(-Math.max(-0.8, Math.min(0.8, 1.2 * turn + (Math.abs(turn) > 0.03 ? 0.1 * Math.signum(turn) : 0))));
     }
     static void drive() {
         carry(-20, -20, 45); begin(new DriveCheck(), "6 Drive Check"); double x = p.chassis.x, y = p.chassis.y; double[] far = {0}; m.run(16, t -> { m.pad1.a = !m.says("DONE"); far[0] = Math.max(far[0], Math.hypot(p.chassis.x - x, p.chassis.y - y)); }); m.pad1.a = false; screen("6 Drive Check, done"); check("room", far[0] < 60, f("went %.0f in", far[0])); check("saved", m.says("DONE. Saved"), ""); end();
     }
     static void turret() {
-        carry(-20, -20, 45); begin(new TurretCheck(), "7 Turret Check"); double right = Double.isNaN(p.turretLimitRight) ? p.turretLimit : p.turretLimitRight, l = Math.toDegrees(p.turretLimit) - 3, rr = Math.toDegrees(right) - 3;
+        carry(-20, -20, 45); begin(new TurretCheck(), "7 Turret Check"); if (kind == 0) { check("no turret", m.says("Skip this one"), String.join(" / ", m.screen)); end(); return; } double right = Double.isNaN(p.turretLimitRight) ? p.turretLimit : p.turretLimitRight, l = Math.toDegrees(p.turretLimit) - 3, rr = Math.toDegrees(right) - 3;
         boolean half = l < 91 && m != null; double[] go = {1.0, half ? 46 : 91, l, -rr, 4}; int n = 0; for (double q : go) { screen("next"); hand(q); if (half && n == 1) tap(b -> m.pad1.x = b); else tapA(); n++; }
         double[] top = {0, 0}; m.run(1, null); m.runUntil(60, () -> { top[0] = Math.max(top[0], Math.toDegrees(p.turretAngle())); top[1] = Math.min(top[1], Math.toDegrees(p.turretAngle())); return !m.says("Testing the motor"); });
         screen(f("7 Turret Check, done. It went from %.0f to %.0f", top[1], top[0])); double real = p.turretGear * p.turret.spec.ticksPerRev; check("turret", m.says("DONE. Saved") && Math.abs(Settings.Turret.TICKS_PER_TURN / real - 1) < 0.02, f("real %.0f ticks", real)); end();
@@ -118,7 +117,7 @@ public final class Day {
     static void tune(boolean stand) {
         carry(-12.75, -61.4, 90); p.weight = -1000; p.audienceUp = true; p.setAlliance(true); p.weight = -1000; begin(new TuneShots(), "8 Shot Tuner"); int two = 0; boolean moved = false;
         for (int ball = 0; ball < 30 && !m.says("Done! Press START"); ball++) {
-            if (m.says("Now the farther place (Y)") && !moved) { screen("told to move"); carry(-61.4, -61.4, 90); tap(b -> m.pad1.y = b); screen("pressed Y"); moved = true; }
+            if (m.says("Now the farther place (Y)") && !moved) { screen("told to move"); if (Settings.Names.TURRET_MOTOR.isEmpty()) carry(-57.8, -57.8, 45); else carry(-61.4, -61.4, 90); tap(b -> m.pad1.y = b); screen("pressed Y"); moved = true; }
             p.onBoard = 1; int before = p.shots.size(); tapA(); double limit = m.time() + 9; while (!m.says("WHAT DID IT DO") && !m.says("A = shoot") && m.time() < limit) m.run(0.1, null);
             if (!m.says("WHAT DID IT DO")) { screen("didn't shoot"); break; }
             m.run(1, null); if (p.shots.size() == before) { screen("no ball!"); tap(b -> m.pad1.dpad_left = b); continue; }
@@ -132,7 +131,7 @@ public final class Day {
         double[] s = second ? Settings.Auto.START_SECOND : Settings.Auto.START_FIRST; double k = red ? 1 : -1; p.setAlliance(red); p.floor.clear(); carry(k * s[0], k * s[1], s[2] + (red ? 0 : 180)); p.onBoard = 4; p.hits = p.shot = p.tips = p.misses = 0; p.timesOverFour = 0; if (second) { p.audienceUp = !p.audienceUp; p.weight = 0; }
         Try.garden(p, red); say(f("\n================ Auto %s plan %d %s, battery %.1f", red ? "red" : "blue", plan, second ? "second" : "first", p.world.battery.restVolts)); MainAuto op = new MainAuto(); Try.choose(m, op, red, plan); if (second != m.says("We shoot: SECOND")) m.tap(g -> g.y = true, g -> g.y = false); screen("Auto, INIT"); m.start();
         boolean[] shown = {false}; m.run(30, t -> { if (t > 2 && !shown[0]) { shown[0] = true; screen("Auto at 2 s"); } if (Boolean.getBoolean("spy") && (int) (t * 10) != spyAt && t < 4) { spyAt = (int) (t * 10); Robot r = Bot.of(op); say(f("      %.1f wheel %.0f real %.0f of %.0f turret %.1f of %.1f chance %.2f %s", t, r.now.wheelRpm, p.wheelRpm(), r.now.wheelTargetRpm, Math.toDegrees(p.turretAngle()), Math.toDegrees(r.now.turretTarget), r.plan.chance, r.shooting.getNote())); } }); screen("Auto, end"); for (double[] q : p.shots) if (q[0] > m.startedAt) say(f("   shot at %.1f s, %.0f rpm, %.1f right, %.1f up %s", q[0] - m.startedAt, q[1], q[2], q[3], q[4] > 0 ? "IN" : "miss")); int want = plan == 0 ? 0 : plan == 3 && !second ? 6 : 3; double px = k * p.chassis.x, py = k * p.chassis.y;
-        check("auto scores", p.hits >= want, f("shot %d, in %d, ended %.0f, %.0f, five %d", p.shot, p.hits, px, py, p.timesOverFour)); if (plan >= 2) check("parked", px < -47 && py > 23 && !p.chassis.touchedWall, f("%.0f %.0f wall %b", px, py, p.chassis.touchedWall)); m.stop(); rules(); p.world.advance(6); p.broken.clear();
+        check("auto scores", p.hits >= want, f("shot %d, in %d, ended %.0f, %.0f, five %d, %d left (thinks %d)", p.shot, p.hits, px, py, p.timesOverFour, p.onBoard, Bot.of(op).balls.getOnBoard())); if (plan >= 2) check("parked", px < -47 && py > 23 && !p.chassis.touchedWall, f("%.0f %.0f wall %b", px, py, p.chassis.touchedWall)); m.stop(); rules(); p.world.advance(6); p.broken.clear();
     }
     /** TeleOp. Rounds of: pick up four, go somewhere on the good side, press a button. The hive never tips, so we can count how many go in. */
     static void tele(boolean red, String buttons, boolean corner) {
@@ -147,7 +146,7 @@ public final class Day {
             if (!r.balls.isFull()) { tap(q -> m.pad1.right_bumper = q); m.run(0.5, null); for (int n = 0; n < 9 && !r.balls.isFull(); n++) { feed(); m.run(0.5 + 0.3 * luck.nextDouble(), null); } p.floor.clear(); }
             int had = p.onBoard, thinks = r.balls.getOnBoard(); double tx, ty, td = 360 * luck.nextDouble(), dd; do { tx = hx + (luck.nextDouble() - 0.5) * 64; ty = side * (45 + 14 * luck.nextDouble()); dd = Math.hypot(tx - hx, Math.abs(ty) - 16.5); } while (dd < 38 || Math.abs(tx - hx) > 0.75 * (Math.abs(ty) - 16.5) || Math.abs(tx) > 58);
             if (b == 'w' || b == 'l' || b == 'r') { double sideX = b == 'w' ? hx : p.audienceUp == (b == 'r') ? -61.4 : 61.4; if (Math.abs(sideX - hx) > 60) sideX = -61.4 * k; tx = sideX; ty = side * 61.4; td = side < 0 ? 90 : -90; }
-            goTo(tx, ty, td, 1, true); if (b == 'w' || b == 'l' || b == 'r') { p.place(tx, ty, td); m.run(0.3, null); }
+            goTo(tx, ty, td, 1, true); if (b == 'w' || b == 'l' || b == 'r') { double turned = kind == 0 && b != 'w' ? Math.toRadians(td == 90 == hx > tx ? -47 : 47) : 0, in = turned == 0 ? 1 : 57.6 / 61.4; p.place(tx * in, ty * in, td + Math.toDegrees(turned)); m.run(0.3, null); }      // no turret motor: turn the robot in the corner
             int shot = p.shot, hits = p.hits; double t0 = m.time(); String name = "" + b;
             if (b == 'w' || b == 'l' || b == 'r') { boolean left = (side < 0) == (tx < hx); if (b != 'w') left = !(td == 90 ? hx > tx : hx < tx); boolean l = left; char bb = b; tap(q -> m.pad1.y = q); m.run(0.3, null); tap(q -> { if (bb == 'w') m.pad1.a = q; else if (l) m.pad1.x = q; else m.pad1.b = q; }); name = b == 'w' ? "backup wall" : "backup corner, hive on " + (l ? "left" : "right"); }
             else if (b == 'b') { tap(q -> m.pad1.b = q); double gx = 2 * hx - tx, gy = side * 57, gd = td; m.run(4, t -> steer(gx, gy, gd, 0.45)); letGo(); }

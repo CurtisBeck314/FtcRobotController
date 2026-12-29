@@ -139,9 +139,11 @@ public class DriveCheck extends OpMode {
         }
     }
 
-    /** Something's wrong, so quit. START the program again after fixing it. */
+    private static final String TRY_AGAIN = "\nTo try again, press STOP, then INIT.";
+
+    /** Something's wrong, so quit. */
     private void stopEarly(String why) {
-        result = why;
+        result = why + TRY_AGAIN;
         way = 3;
         robot.drivePowers(0, 0, 0);
     }
@@ -163,7 +165,7 @@ public class DriveCheck extends OpMode {
         // A saved number that's way too small would make the robot shove itself around way too hard.
         if (!(topSpeed[0] > 30 && topSpeed[1] > 20 && topSpeed[2] > 2)) {
             result = String.format(java.util.Locale.US, "NOT SAVED. Forward %.0f, sideways %.0f, turning %.1f is too slow to be right. "
-                    + "Did it bump into something? Does every wheel turn the right way?", topSpeed[0], topSpeed[1], topSpeed[2]);
+                    + "Did it bump into something? Does every wheel turn the right way?" + TRY_AGAIN, topSpeed[0], topSpeed[1], topSpeed[2]);
             return;
         }
         Measured.put("Drive.TOP_SPEED_FORWARD", topSpeed[0]);

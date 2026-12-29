@@ -26,7 +26,7 @@ public final class LongB {
                 if (r.balls.getTakenIn() != was[1]) { was[1] = r.balls.getTakenIn(); if (at[0] < 0) System.out.printf("%.2f counted a ball that isn't there%n", t); at[0] = -1; }
                 if (at[0] > 0 && t - at[0] > 0.5) { System.out.printf("%.2f missed the ball from %.2f%n", t, at[0]); at[0] = -1; } };
         m.run(115, t -> { spy.accept(t); if (Math.hypot(goal[0] - p.chassis.x, goal[1] - p.chassis.y) < 8) { goal[0] = -(Math.signum(goal[0])) * (15 + 25 * rnd.nextDouble()); goal[1] = -60 + 18 * rnd.nextDouble(); }
-            double d = Math.atan2(goal[1] - p.chassis.y, goal[0] - p.chassis.x) - p.chassis.h; m.pad1.left_stick_y = (float) (-0.35 * Math.cos(d)); m.pad1.left_stick_x = (float) (-0.4 * Math.sin(d));
+            double d = Math.atan2(goal[1] - p.chassis.y, goal[0] - p.chassis.x) - p.chassis.h; m.driveY((-0.35 * Math.cos(d))); m.driveX((-0.4 * Math.sin(d)));
             if (t > next[0]) { p.floor.clear(); p.floor.add(new double[]{p.chassis.x + 10 * Math.cos(p.chassis.h), p.chassis.y + 10 * Math.sin(p.chassis.h)}); next[0] = t + 0.4 + 1.2 * rnd.nextDouble(); } });
         System.out.printf("picked %d counted %d shot %d counted %d in %d five %d mode %s trim %.2f%n", p.pickedUp, r.balls.getTakenIn(), p.shot, r.balls.getShots(), p.hits, p.timesOverFour, Bot.get(op, "mode"), r.shooter.getWheel().getTrim());
         System.exit(0);

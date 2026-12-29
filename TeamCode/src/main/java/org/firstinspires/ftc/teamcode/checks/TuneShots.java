@@ -13,12 +13,13 @@ import org.firstinspires.ftc.teamcode.robot.Measured;
 import org.firstinspires.ftc.teamcode.robot.Robot;
 import org.firstinspires.ftc.teamcode.shared.Alliance;
 import org.firstinspires.ftc.teamcode.shared.HiveSide;
+import org.firstinspires.ftc.teamcode.shared.Pose;
 
 /**
  * Learns how our shooter really throws, from 12 balls. You watch each ball and say what it did.
  * It fixes the smart aim, the distance table and the three backup shots, all at once.
  *
- * Run "2 Shooter Tuner", "3 Count Shots" and "7 Turret Check" first. Safety glasses on.
+ * Run "2 Shooter Tuner" and "3 Count Shots" first, and "7 Turret Check" if there's a turret motor. Safety glasses on.
  *
  *   1. Push the robot's back flat against the wall, straight out from the raised opening.
  *   2. A shoots one ball. (B stops everything.)
@@ -26,22 +27,27 @@ import org.firstinspires.ftc.teamcode.shared.HiveSide;
  *                         D-pad left = don't count that one
  *        LONG means it hit the top edge or the back, or went over. SHORT means it hit the front edge
  *        or fell in front. If it missed to the left or right, don't count it.
- *   4. After 6 balls, slide the robot along the wall into the corner and press Y. Shoot 6 more.
- *      The turret turns toward the hive by itself. (Left bumper says which side the hive is on.)
+ *   4. After 6 balls, back the robot into the corner until BOTH back corners touch the walls, so the front points
+ *      out at the hive. Press Y and shoot 6 more. (With a turret motor, keep the back flat on the wall instead and slide
+ *      into the corner. The turret turns toward the hive by itself. Left bumper says which side the hive is on.)
  *   5. START saves it. It won't save until both places are done, because one place can't tell a
  *      fast low shot from a slow high one.
  *
  * No field? Y also has "PRACTICE STAND". Face the opening straight on, and set the distance with the triggers.
  * Do 6 balls at about 42 inches and 6 at about 60.
  *
+ * The trigger closes as soon as one ball is out. That helps to hold back the next one.
+ *
  * Don't worry when it misses on purpose. A shot that's sure to go in teaches it nothing.
- * If shots land to one side, that's not speed. X aims 1 degree farther left, right bumper 1 degree right.
+ * If shots land to one side, that's not speed. The turret isn't quite facing the front, so turn it a tiny bit by hand.
+ * (Only with a turret motor: X aims 1 degree farther left, right bumper 1 degree right.)
  */
 @TeleOp(name = "8 Shot Tuner", group = "2 Tests")
 public class TuneShots extends OpMode {
     enum Step { SET_UP, SPIN_UP, SHOOT, ASK }
 
-    enum Place { WALL, CORNER, STAND }
+    /** CORNER needs a turret motor. DIAGONAL is the corner without one: the whole robot points out at 45 degrees. */
+    enum Place { WALL, CORNER, DIAGONAL, STAND }
 
     private static final int BALLS_EACH = 6;
     /** It aims better after every ball, so by the end a few must have gone in. */
@@ -72,7 +78,7 @@ public class TuneShots extends OpMode {
     @Override
     public void init_loop() {
         telemetry.addLine("Safety glasses on. Back flat on the wall, straight out from the raised opening.\n"
-                + "THE TURRET MOVES when you press PLAY.");
+                + (robot.turret.isMissing() ? "Is the turret facing the front?" : "THE TURRET MOVES when you press PLAY."));
         robot.initTask(gamepad1, telemetry);
     }
 
@@ -89,24 +95,23 @@ public class TuneShots extends OpMode {
         boolean left = gamepad1.dpadLeftWasPressed();
         boolean right = gamepad1.dpadRightWasPressed();
         boolean a = gamepad1.aWasPressed() && !gamepad1.start;     // START + A is for connecting a gamepad
-        if (gamepad1.xWasPressed()) Measured.set("Turret.TRIM_DEGREES", Settings.Turret.TRIM_DEGREES + 1);
-        if (gamepad1.rightBumperWasPressed()) Measured.set("Turret.TRIM_DEGREES", Settings.Turret.TRIM_DEGREES - 1);
+        if (gamepad1.xWasPressed() && robot.turret.canTurn()) Measured.set("Turret.TRIM_DEGREES", Settings.Turret.TRIM_DEGREES + 1);
+        if (gamepad1.rightBumperWasPressed() && robot.turret.canTurn()) Measured.set("Turret.TRIM_DEGREES", Settings.Turret.TRIM_DEGREES - 1);
         if (gamepad1.bWasPressed()) goTo(Step.SET_UP);
 
+        robot.setFeedSoon(step == Step.SPIN_UP);    // so the trigger is already open when we start feeding
         robot.setFeedAnyway(step == Step.SHOOT);
         robot.turret.setTarget(turretAngle() + Math.toRadians(Settings.Turret.TRIM_DEGREES), 0);
 
         switch (step) {
             case SET_UP:
                 robot.spin(0);
-                if (gamepad1.yWasPressed()) place = Place.values()[(place.ordinal() + 1) % Place.values().length];
+                if (gamepad1.yWasPressed()) nextPlace();
                 if (gamepad1.leftBumperWasPressed()) hiveOnRight = !hiveOnRight;
                 standDistance += (gamepad1.right_trigger - gamepad1.left_trigger) * 12 * robot.getDt();
                 standDistance = Math.max(35, Math.min(90, standDistance));
                 if (gamepad1.startWasPressed()) saveIfDone();
-                if (a && place == Place.CORNER && !robot.turret.canTurn()) {
-                    result = "The corner needs the turret. Run 7 Turret Check first, or press Y for the practice stand.";
-                } else if (a) {
+                if (a) {
                     double[] spot = spot();
                     askedRpm = tuner.nextRpm(spot[0], spot[1]);
                     goTo(Step.SPIN_UP);
@@ -169,6 +174,12 @@ public class TuneShots extends OpMode {
 
     // ------------------------------------------------------------------ where we're shooting from
 
+    private void nextPlace() {
+        Place skip = robot.turret.canTurn() ? Place.DIAGONAL : Place.CORNER;
+        do place = Place.values()[(place.ordinal() + 1) % Place.values().length];
+        while (place == skip);
+    }
+
     /**
      * {inches from where the ball leaves to the opening, how far to the side we are in radians}.
      * On the wall and in the corner we know it from the field's size, so nobody has to measure.
@@ -189,6 +200,7 @@ public class TuneShots extends OpMode {
     }
 
     private static double turretAngleFor(Place place, boolean hiveOnRight) {
+        if (place == Place.DIAGONAL) return 0;
         double[] turret = turretOnField(place, hiveOnRight);
         Hive hive = new Hive(Alliance.RED, HiveSide.AUDIENCE);
         double toHive = Math.atan2(hive.yAt(AimSettings.aimUp) - turret[1], hive.x - turret[0]);
@@ -198,6 +210,15 @@ public class TuneShots extends OpMode {
 
     /** The middle of the turret, for the red robot with its back on the audience wall. The other corner is a mirror image. */
     private static double[] turretOnField(Place place, boolean hiveOnRight) {
+        if (place == Place.DIAGONAL) {
+            // A square robot that's turned 45 degrees can't get as far into the corner as a straight one.
+            double halfRobot = Hive.FIELD_HALF + Settings.Position.RESET_X;
+            double farther = halfRobot * (Math.sqrt(2) - 1);
+            Pose robot = new Pose(Settings.Position.RESET_X + farther, Settings.Position.RESET_Y + farther, Math.PI / 4);
+            return new double[]{
+                    robot.x + (Settings.Turret.FORWARD_INCHES - Settings.Turret.LEFT_INCHES) * Math.cos(robot.heading),
+                    robot.y + (Settings.Turret.FORWARD_INCHES + Settings.Turret.LEFT_INCHES) * Math.sin(robot.heading)};
+        }
         double left = hiveOnRight ? Settings.Turret.LEFT_INCHES : -Settings.Turret.LEFT_INCHES;
         double x = place == Place.WALL ? Settings.Field.HIVE_X : Settings.Position.RESET_X;
         return new double[]{x - left, Settings.Position.RESET_Y + Settings.Turret.FORWARD_INCHES};
@@ -250,13 +271,15 @@ public class TuneShots extends OpMode {
         saveSpot("STRAIGHT", Place.WALL, true);
         saveSpot("HIVE_ON_LEFT", Place.CORNER, false);
         saveSpot("HIVE_ON_RIGHT", Place.CORNER, true);
+        saveSpot("CORNER_NO_TURRET", Place.DIAGONAL, true);
         Measured.save();
         result = String.format(java.util.Locale.US, "SAVED after %d balls. ballSpeedPerRpm = %.4f, launchAngle = %.1f degrees.\n"
-                        + "Backup shots: straight %.0f RPM, corners %.0f RPM.", tuner.shots(), AimSettings.ballSpeedPerRpm,
-                Math.toDegrees(AimSettings.launchAngle), Settings.Spots.STRAIGHT[0], Settings.Spots.HIVE_ON_LEFT[0]);
+                        + "Backup shots: straight %.0f RPM, corner %.0f RPM.", tuner.shots(), AimSettings.ballSpeedPerRpm,
+                Math.toDegrees(AimSettings.launchAngle), Settings.Spots.STRAIGHT[0],
+                (robot.turret.canTurn() ? Settings.Spots.HIVE_ON_LEFT : Settings.Spots.CORNER_NO_TURRET)[0]);
     }
 
-    /** One of the three backup shots: the wheel speed most likely to go in, and the turret angle. */
+    /** One of the backup shots: the wheel speed most likely to go in, and the turret angle. */
     private void saveSpot(String name, Place where, boolean onRight) {
         double[] spot = spotFor(where, onRight);
         Measured.put("Spots." + name + "[0]", Math.rint(tuner.bestRpm(spot[0], spot[1])));
@@ -286,7 +309,8 @@ public class TuneShots extends OpMode {
         }
         if (!result.isEmpty()) telemetry.addLine(result);
         telemetry.addData("Wheel", "%.0f of %.0f RPM", robot.now.wheelRpm, robot.now.wheelTargetRpm);
-        telemetry.addData("Turret trim", "%.0f degrees left (X = left, right bumper = right)", Settings.Turret.TRIM_DEGREES);
+        if (!robot.turret.canTurn()) telemetry.addLine("Do they all miss to the same side? Turn the turret a tiny bit by hand, and press D-pad left for those balls.");
+        else telemetry.addData("Turret trim", "%.0f degrees left (X = left, right bumper = right)", Settings.Turret.TRIM_DEGREES);
         robot.showWarnings(telemetry);
     }
 
@@ -297,6 +321,8 @@ public class TuneShots extends OpMode {
             case CORNER:
                 return "CORNER: back flat on the same wall, side against our side wall. The hive is on the robot's "
                         + (hiveOnRight ? "RIGHT" : "LEFT") + " (left bumper changes it).";
+            case DIAGONAL:
+                return "CORNER: back into it until BOTH back corners touch the walls, so the front points out at the hive.";
             default:
                 return String.format(java.util.Locale.US, "PRACTICE STAND: face the opening. Middle of the turret to the middle "
                         + "of the opening: %.0f inches along the floor (triggers change it).", standDistance);

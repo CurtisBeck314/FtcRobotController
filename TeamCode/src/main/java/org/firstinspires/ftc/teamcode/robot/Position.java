@@ -105,15 +105,24 @@ public final class Position {
     }
 
     /**
-     * The last program knew where it was, and the Pinpoint kept counting in between. So its reading is right,
-     * even if somebody rolled the robot. Unless its power blinked: then it says zero, and we use what we remember.
+     * The last program knew where it was, and the Pinpoint kept counting in between. So its reading is right, even
+     * if somebody bumped the robot. If its power blinked it says zero, and then we use what we remember.
+     *
+     * But if the two are far apart, somebody moved the robot, or a program that measures from another corner told
+     * the Pinpoint something else. (The programs in AUTO do that.) Then we don't know where we are. Returns false.
      */
-    public void keepGoing(Pose remembered) {
-        if (pinpoint == null) return;
+    public boolean keepGoing(Pose remembered) {
+        if (pinpoint == null) return false;
         boolean answered = readPinpoint(0);
         boolean blinked = pose.distanceTo(ZERO) < 3 && remembered.distanceTo(ZERO) > 10;
-        if (!answered || blinked) moveTo(remembered);
+        if (!answered || blinked) {
+            moveTo(remembered);
+        } else if (pose.distanceTo(remembered) > 36 || Math.abs(Pose.wrap(pose.heading - remembered.heading)) > Math.toRadians(45)) {
+            forget("Somebody moved the robot, or another program ran.");
+            return false;
+        }
         placed = true;
+        return true;
     }
 
     /** Call once per loop. Expected is how fast the wheels should be moving us, for when the Pinpoint is quiet. */
@@ -241,7 +250,9 @@ public final class Position {
     public String getStatus() {
         if (pinpoint == null) return status;
         if (frozen) return "Wheels are pushing but the numbers aren't moving. Check the pods.";
-        if (!Settings.Position.CHECKED) return "Do parts 1 and 2 of \"5 Position Check\" first.";
+        if (!Settings.Position.CHECKED) {
+            return (status.equals("READY") ? "" : status + ". ") + "Do parts 1 and 2 of \"5 Position Check\" first.";
+        }
         if (!placed) return whyLost;
         return status;
     }

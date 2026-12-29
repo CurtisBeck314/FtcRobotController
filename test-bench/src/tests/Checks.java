@@ -45,15 +45,16 @@ public final class Checks {
             case "position": {
                 fresh(seed); p.place(0, 0, 0); p.pinpoint.podLeft = 5.5; p.pinpoint.podForward = -3.2; p.pinpoint.forwardBackward = true; p.pinpoint.headingDriftPerTurn = Math.toRadians(2);
                 m.init(new PositionCheck(), 0.3, null); m.start(); m.run(0.2, null);
-                for (int again = 0; again < 2; again++) { tapA(); m.run(1.5, t -> m.pad1.left_stick_y = -0.8f); m.pad1.left_stick_y = 0; m.run(0.5, null); tapA(); screen("forward, really at " + (int) p.chassis.x + "," + (int) p.chassis.y); }
-                tap(b -> m.pad1.dpad_down = b); tapA(); m.run(1.5, t -> m.pad1.left_stick_x = -0.8f); m.pad1.left_stick_x = 0; m.run(0.5, null); tapA(); screen("left, really at " + (int) p.chassis.x + "," + (int) p.chassis.y);
+                for (int again = 0; again < 2; again++) { tapA(); m.run(1.5, t -> m.driveY(-0.8f)); m.driveY(0); m.run(0.5, null); tapA(); screen("forward, really at " + (int) p.chassis.x + "," + (int) p.chassis.y); }
+                tap(b -> m.pad1.dpad_down = b); tapA(); m.run(1.5, t -> m.driveX(-0.8f)); m.driveX(0); m.run(0.5, null); tapA(); screen("left, really at " + (int) p.chassis.x + "," + (int) p.chassis.y);
                 for (int again = 0; again < 2; again++) { if (again == 0) tap(b -> m.pad1.dpad_down = b); m.run(25, t -> m.pad1.a = !m.screen.toString().contains("wandered") || t - startOf < 1); m.pad1.a = false; m.run(0.5, null); screen("spin"); startOf = m.time(); m.screen.clear(); }
-                tap(b -> m.pad1.dpad_down = b); double h0 = p.chassis.h; tapA(); m.run(40, t -> { double left = h0 + 6 * 2 * Math.PI - p.chassis.h; m.pad1.right_stick_x = (float) -Math.max(-0.7, Math.min(0.7, left * 1.0 + 0.25 * Math.signum(left))); if (Math.abs(left) < 0.005) m.pad1.right_stick_x = 0; }); m.pad1.right_stick_x = 0; m.run(0.5, null); System.out.println("   really turned " + (p.chassis.h - h0) / 2 / Math.PI); tapA(); screen("turns");
+                tap(b -> m.pad1.dpad_down = b); double h0 = p.chassis.h; tapA(); m.run(40, t -> { double left = h0 + 6 * 2 * Math.PI - p.chassis.h; m.turnX(-Math.max(-0.7, Math.min(0.7, left * 1.0 + 0.25 * Math.signum(left)))); if (Math.abs(left) < 0.005) m.turnX(0); }); m.turnX(0); m.run(0.5, null); System.out.println("   really turned " + (p.chassis.h - h0) / 2 / Math.PI); tapA(); screen("turns");
                 m.stop(); break; }
             case "drive": {
                 fresh(seed); p.place(-30, -30, 30); m.init(new DriveCheck(), 0.3, null); m.start(); double x = p.chassis.x, y = p.chassis.y; double[] far = {0}; m.run(20, t -> { m.pad1.a = true; far[0] = Math.max(far[0], Math.hypot(p.chassis.x - x, p.chassis.y - y)); });
                 screen("drive, went " + (int) far[0] + " in away, ended " + Math.round(Math.hypot(p.chassis.x - x, p.chassis.y - y)) + " in away"); m.stop(); break; }
             case "turret": {
+                Settings.Names.TURRET_MOTOR = "turret";
                 for (int kind = 0; kind < 3; kind++) {
                     Measured.forgetAll(); checkedByDefault = false; Settings.Turret.CHECKED = false; fresh(seed); p.turretLimit = Math.toRadians(130); if (kind == 1) Settings.Names.TURRET_MOTOR_REVERSED = true; if (kind == 2) p.turret.encoderPlugged = false;
                     m.init(new TurretCheck(), 0.3, null); m.start(); m.run(0.1, null);
@@ -62,6 +63,7 @@ public final class Checks {
                 }
                 System.out.println("The next program: front is remembered as " + MatchMemory.turretFrontTicks); break; }
             case "tune": {
+                Settings.Names.TURRET_MOTOR = "turret";      // the corner needs one
                 double[][] robots = {{0.03, 62}, {-0.08, 60}, {0.10, 64}};
                 Random made = PretendRobot.random(seed); if (seed > 1) for (double[] q : robots) { q[0] = 0.12 * made.nextGaussian(); q[1] = 62 + 2.5 * made.nextGaussian(); }
                 for (double[] q : robots) {

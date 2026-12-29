@@ -11,6 +11,7 @@ import org.firstinspires.ftc.teamcode.robot.PathFollower;
 import org.firstinspires.ftc.teamcode.robot.PodCheck;
 import org.firstinspires.ftc.teamcode.robot.Robot;
 import org.firstinspires.ftc.teamcode.robot.Shooting;
+import org.firstinspires.ftc.teamcode.robot.SimpleAim;
 import org.firstinspires.ftc.teamcode.shared.Alliance;
 import org.firstinspires.ftc.teamcode.shared.HiveSide;
 import org.firstinspires.ftc.teamcode.shared.Pose;
@@ -25,15 +26,16 @@ import java.util.List;
  *   X / B            blue / red
  *   D-pad up/down    how much to do (the Plan)
  *   D-pad left/right how many seconds to wait first
- *   A (hold it)      the turret is facing the front right now
+ *   A (hold it)      the turret is facing the front right now (only if there's a turret motor)
  *   Y                shoot FIRST (we make the first tip) or SECOND (our partner does). The robot can't see
  *                    the hive tip, so SECOND also sets a wait. Agree on the seconds with your partner.
  *
  * It's a list of steps, done one at a time. planSteps() below is the part to read and change.
  * Every step has a time limit, so one stuck step can't eat the whole 30 seconds.
  *
- * Put the robot at its start spot, sitting still, before pressing INIT. The first time after turning the
- * robot on, the turret has to face the front too.
+ * Put the robot at its start spot, sitting still, before pressing INIT. The turret has to face the front too. (With a
+ * turret motor, only the first time after turning the robot on.) When you press INIT the trigger closes, and nothing
+ * else moves.
  */
 @Autonomous(name = "Auto", group = "0 Match", preselectTeleOp = "TeleOp")
 public class MainAuto extends OpMode {
@@ -226,7 +228,7 @@ public class MainAuto extends OpMode {
     private Pose shootingFrom() {
         if (holdSpot == null) holdSpot = robot.now.pose;
         if (robot.turret.getOutOfReach() != 0) {
-            holdSpot = new Pose(holdSpot.x, holdSpot.y, robot.now.pose.heading + robot.turret.getOutOfReach());
+            holdSpot = SimpleAim.roomToTurn(new Pose(holdSpot.x, holdSpot.y, robot.now.pose.heading + robot.turret.getOutOfReach()));
         }
         return holdSpot;
     }
@@ -261,7 +263,7 @@ public class MainAuto extends OpMode {
         useChoices();
     }
 
-    /** Nothing here moves the robot. */
+    /** Nothing here moves the robot. (The trigger servo already got told to close, once, in init().) */
     @Override
     public void init_loop() {
         boolean x = gamepad1.xWasPressed();
@@ -291,7 +293,7 @@ public class MainAuto extends OpMode {
         telemetry.addData("We shoot", (shootFirst ? "FIRST, into the end that starts up"
                 : "SECOND, from the other side. It does NOT see the tip, it just waits " + waitSeconds + " s") + "   (Y)");
         telemetry.addData("Start spot", start + (robot.now.poseGood ? "  Position ready" : "  Position NOT ready: " + robot.position.getStatus()));
-        telemetry.addLine("4 balls loaded, robot touching the wall?");
+        telemetry.addLine("4 balls loaded, robot touching the wall, turret facing the front?");
         robot.initTask(gamepad1, telemetry);
         if (!Settings.Switches.COMPETITION) telemetry.addLine("PRACTICE. Before an event, set COMPETITION = true in Settings.java and put the code on the robot.");
     }
@@ -337,6 +339,8 @@ public class MainAuto extends OpMode {
     public void stop() {
         if (robot == null) return;
         robot.stop();
+        // Somebody pressed INIT and then STOP. The robot might not be at the start spot at all.
+        if (steps.isEmpty()) robot.position.forget("Autonomous never started, so nobody knows where the robot is.");
         robot.saveForNextProgram(true);
     }
 

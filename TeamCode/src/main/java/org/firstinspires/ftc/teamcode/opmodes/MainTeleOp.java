@@ -7,7 +7,6 @@ import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.teamcode.Settings;
 import org.firstinspires.ftc.teamcode.robot.Drive;
-import org.firstinspires.ftc.teamcode.robot.GoTo;
 import org.firstinspires.ftc.teamcode.robot.Intake;
 import org.firstinspires.ftc.teamcode.robot.MatchMemory;
 import org.firstinspires.ftc.teamcode.robot.Measured;
@@ -16,6 +15,7 @@ import org.firstinspires.ftc.teamcode.robot.PathFollower;
 import org.firstinspires.ftc.teamcode.robot.Robot;
 import org.firstinspires.ftc.teamcode.robot.Shooting;
 import org.firstinspires.ftc.teamcode.robot.SimpleAim;
+import org.firstinspires.ftc.teamcode.robot.Sticks;
 import org.firstinspires.ftc.teamcode.robot.SwitchMenu;
 import org.firstinspires.ftc.teamcode.shared.Alliance;
 import org.firstinspires.ftc.teamcode.shared.HiveSide;
@@ -33,26 +33,33 @@ import org.firstinspires.ftc.teamcode.shared.Pose;
  *                         where nothing can go in, like right up against the hive. Then the screen says why. With
  *                         SMART_AIM off it can't tell, so it shoots anyway.)
  *   Y (top)      turns the backup shots on or off. While they're on, A, X and B are three set shots
- *                that don't need the position at all. Push the robot's back against the wall first:
- *                A right in front of the hive, X in the corner with the hive on the robot's LEFT,
- *                B in the corner with the hive on the robot's RIGHT.
+ *                that don't need the position at all. A is right in front of the hive, with the robot's back flat on the
+ *                wall. B and X are both the corner: back in until BOTH back corners touch the walls, so the front points
+ *                out at the hive. (With a turret motor, B and X are the corner with the back flat on the wall, and the
+ *                hive on the robot's right or left.)
  *
  *   Press the same button again to stop. Pushing the sticks also takes control back.
  *
- *   Left stick       drive             Right stick     turn
+ *   Right stick      drive             Left stick      turn (left and right)
+ *                    To swap the two sticks, set RIGHT_STICK_DRIVES in Settings to false.
  *   Left trigger     slow              Right trigger   feed, no matter what (waits up to a second for the wheel)
  *   Right bumper     intake on/off. When we count four it stops. Press it again and HOLD it to run the intake anyway.
  *   Left bumper      push balls out (hold). After a second and a half we call the robot empty.
  *   D-pad up/down    fix the ball count by one
  *   D-pad left/right which end of our hive is up, as you see it from your driver station. You only need
  *                    it for B. A and X figure it out from which side of the hive you're on.
- *   Left stick click park (press again to stop). It drives around the hive.
+ *   Right stick click park (press again to stop). It drives around the hive. (It's always the stick that drives, so if
+ *                    you swap the sticks, click the left one.)
  *   START (hold 1 s) reset the position. Robot in the corner by our garden: back flat on the garden's wall, side
  *                    flat on our own wall, front toward the middle of the field.
  *   BACK (hold)      switch menu, with the D-pad
  *
- * During INIT (nothing moves):
- *   X blue alliance, B red alliance. Hold A for a second if the turret is facing the front and the screen says it isn't.
+ * There's a servo gate between the balls and the shooter wheel, called the trigger (not the ones on the gamepad). It
+ * opens and closes by itself: open while we shoot, closed the rest of the time.
+ *
+ * During INIT nothing moves, except that the trigger closes:
+ *   X blue alliance, B red alliance. If there's a turret motor: hold A for a second if the turret is facing the front and
+ *   the screen says it isn't.
  *
  * Gamepad 2 can do the D-pad, the bumpers and the menu too, if there's a second driver. It can also
  * fix the aim if every shot misses the same way:
@@ -81,6 +88,8 @@ public class MainTeleOp extends OpMode {
     private boolean wasPoseGood = true;
     private boolean positionWasReset;
     private boolean carriedOver;
+    private boolean driverStarted;          // somebody touched the gamepad since PLAY. The wheel never spins by itself before that
+    private boolean colorChecked;           // autonomous told us the color, or somebody pressed X or B
     private Pose spot;                      // where QUICK and HOLD are trying to be
     private boolean spotIsOld;              // we moved since we picked it
     private PathFollower parkPath;
@@ -93,10 +102,15 @@ public class MainTeleOp extends OpMode {
         robot = new Robot(hardwareMap, "TeleOp");
         menu = new SwitchMenu();
         carriedOver = robot.carryOn();
+        colorChecked = carriedOver && MatchMemory.fromAuto;
         telemetry.setMsTransmissionInterval(100);
     }
 
-    /** Nothing here is allowed to move the robot. Rule G403: the robot has to sit still until TeleOp starts. */
+    /**
+     * Nothing here is allowed to move the robot. Rule G403: the robot has to sit still until TeleOp starts. The one thing that
+     * can move is the trigger servo, and that's in init(), not here. It gets told to close, once. After autonomous it's
+     * already closed, so then it doesn't move either.
+     */
     @Override
     public void init_loop() {
         // START + A or B is how a gamepad gets connected, so those don't count.
@@ -104,10 +118,13 @@ public class MainTeleOp extends OpMode {
         boolean b = gamepad1.bWasPressed() && !gamepad1.start;
         if (x) robot.setAlliance(Alliance.BLUE);
         if (b) robot.setAlliance(Alliance.RED);
+        if (x || b) colorChecked = true;
         menuTask();
 
-        telemetry.addData("Alliance", robot.now.alliance + "   (X = blue, B = red)");
+        telemetry.addData("Alliance", robot.now.alliance + (colorChecked ? "" : "   CHECK THIS") + "   (X = blue, B = red)");
         if (carriedOver) telemetry.addLine("Carried over from " + (MatchMemory.fromAuto ? "autonomous" : "the last TeleOp"));
+        telemetry.addData("Balls", robot.balls.getOnBoard() + (robot.balls.getOnBoard() == 0 ? ""
+                : " from before, so the shooter warms up once you drive. Took them out? D-pad down"));
         telemetry.addData("Position", robot.now.poseGood ? robot.now.pose + "  ready" : "NOT SET. " + howToSetPosition());
         robot.initTask(gamepad1, telemetry);
         showReminders();
@@ -127,6 +144,7 @@ public class MainTeleOp extends OpMode {
     @Override
     public void loop() {
         robot.look();
+        if (!gamepad1.atRest() || gamepad1.right_bumper || mode != Mode.DRIVE) driverStarted = true;
 
         modeTask();
         helperButtonsTask();
@@ -154,7 +172,7 @@ public class MainTeleOp extends OpMode {
         boolean b = gamepad1.bWasPressed() && !connecting;
         boolean x = gamepad1.xWasPressed() && !connecting;
         boolean y = gamepad1.yWasPressed() && !connecting;
-        boolean park = gamepad1.leftStickButtonWasPressed();
+        boolean park = Sticks.driveStickWasClicked(gamepad1);
 
         if (y) {
             backupShotsOn = !backupShotsOn;
@@ -164,14 +182,14 @@ public class MainTeleOp extends OpMode {
         }
         if (backupShotsOn) {
             if (a) pressBackupShot(Settings.Spots.STRAIGHT);
-            if (b) pressBackupShot(Settings.Spots.HIVE_ON_RIGHT);
-            if (x) pressBackupShot(Settings.Spots.HIVE_ON_LEFT);
+            if (b) pressBackupShot(isTurretFixed() ? Settings.Spots.CORNER_NO_TURRET : Settings.Spots.HIVE_ON_RIGHT);
+            if (x) pressBackupShot(isTurretFixed() ? Settings.Spots.CORNER_NO_TURRET : Settings.Spots.HIVE_ON_LEFT);
         } else {
             if (a) pressMode(Mode.QUICK);
             if (b) pressMode(Mode.MOVING);
             if (x) pressMode(Mode.HOLD);
         }
-        double push = Math.max(Math.hypot(gamepad1.left_stick_x, gamepad1.left_stick_y), Math.abs(gamepad1.right_stick_x));
+        double push = Math.max(Math.hypot(Sticks.forward(gamepad1), Sticks.left(gamepad1)), Math.abs(Sticks.turn(gamepad1)));
         // A stick gets clicked by accident when you push it hard, so a click only counts when you aren't pushing.
         if (park && push < Settings.Drive.TAKE_BACK) pressMode(Mode.PARK);
 
@@ -237,16 +255,16 @@ public class MainTeleOp extends OpMode {
             }
             // If the turret can't reach the hive from here, turn the robot by just enough.
             double outOfReach = robot.turret.getOutOfReach();
-            if (outOfReach != 0) spot = new Pose(spot.x, spot.y, robot.now.pose.heading + outOfReach);
+            if (outOfReach != 0) spot = SimpleAim.roomToTurn(new Pose(spot.x, spot.y, robot.now.pose.heading + outOfReach));
             robot.driveTo(spot, Settings.Drive.AUTO_SPEED);
             return;
         }
         // If the position is out right now, you're driving. When it comes back, don't drive back to the old spot.
         spotIsOld = true;
 
-        double forward = shape(-gamepad1.left_stick_y);
-        double left = shape(-gamepad1.left_stick_x);
-        double turn = shape(-gamepad1.right_stick_x);
+        double forward = shape(Sticks.forward(gamepad1));
+        double left = shape(Sticks.left(gamepad1));
+        double turn = shape(Sticks.turn(gamepad1));
         double scale = 1 - gamepad1.left_trigger * (1 - Settings.Drive.SLOW);
         forward *= scale;
         left *= scale;
@@ -262,13 +280,13 @@ public class MainTeleOp extends OpMode {
         }
 
         // While shooting on the move, turn the robot for the driver if the turret can't reach. Not when there's nothing
-        // to shoot, because then you're turning toward more balls.
-        double help = robot.turret.getOutOfReach();
-        boolean canShoot = robot.balls.getOnBoard() > 0 && SimpleAim.isOnGoodSide(robot.now);
+        // to shoot, because then you're turning toward more balls. The count can say 0 when somebody loaded it by hand,
+        // so 0 only means empty if the intake is on, or if we just shot them all.
+        double help = robot.getTurnToAim();
+        boolean mightHaveBalls = robot.balls.getOnBoard() > 0 || (!intakeOn && !robot.shooting.isDone());
+        boolean canShoot = mightHaveBalls && SimpleAim.isOnGoodSide(robot.now);
         if (mode == Mode.MOVING && canShoot && help != 0 && canDriveItself() && Math.abs(turn) < 0.1) {
-            Pose turned = new Pose(robot.now.pose.x, robot.now.pose.y, robot.now.pose.heading + help);
-            Motion motion = GoTo.spot(turned, robot.now.pose, robot.now.motion, 0);
-            turn = motion.turn / Settings.Drive.TOP_SPEED_TURN;
+            turn = help / Settings.Drive.TOP_SPEED_TURN * 12 / Math.max(9, robot.now.batteryVolts);
         }
         double boost = Drive.boost(forward, left, turn);
         robot.drivePowers(forward * boost, left * boost, turn * boost);
@@ -304,11 +322,12 @@ public class MainTeleOp extends OpMode {
 
     private void shootTask() {
         // Give the wheel a moment to spin up first, or the first balls dribble out. After a second, feed no matter what.
-        boolean trigger = gamepad1.right_trigger > 0.5;
-        if (!trigger) triggerHeld.reset();
+        boolean pressed = gamepad1.right_trigger > 0.5;
+        if (!pressed) triggerHeld.reset();
+        robot.setFeedSoon(pressed);
         // (In the first moment, "ready" is still about the slower speed we keep warm at. So don't look at it yet.)
         boolean wheelReady = robot.now.wheelReady && triggerHeld.seconds() > 0.1;
-        robot.setFeedAnyway(trigger && (wheelReady || robot.isFeeding() || triggerHeld.seconds() > 1.0));
+        robot.setFeedAnyway(pressed && (wheelReady || robot.wantsToFeed() || triggerHeld.seconds() > 1.0));
 
         switch (mode) {
             case QUICK:
@@ -339,7 +358,7 @@ public class MainTeleOp extends OpMode {
         double fullSpeed = backupShotsOn ? backupShot[0] * (1 + Settings.Shooter.SPEED_TRIM) : robot.plan.wheelRpm;
         double rpm = fullSpeed;
         int balls = robot.balls.getOnBoard();
-        if (!Settings.Switches.KEEP_WARM || balls == 0) rpm = 0;
+        if (!Settings.Switches.KEEP_WARM || balls == 0 || !driverStarted) rpm = 0;
         else if (balls < Settings.Counting.FULL) rpm *= Settings.Shooter.WARM_FRACTION;
         if (gamepad1.right_trigger > 0.1) rpm = fullSpeed;      // the driver is about to feed by hand
         robot.spin(rpm);
@@ -437,6 +456,8 @@ public class MainTeleOp extends OpMode {
         telemetry.addData("Mode", mode + (backupShotsOn ? "   BACKUP SHOTS ON (Y)" : ""));
         if (backupShotsOn && robot.turret.isBroken()) {
             telemetry.addLine("THE TURRET QUIT. Turn the ROBOT until the turret itself points at the hive.");
+        } else if (backupShotsOn && isTurretFixed()) {
+            telemetry.addLine("CORNER (B or X): back in until BOTH back corners touch the walls.");
         } else if (backupShotsOn) {
             double left = robotHasToTurn(Settings.Spots.HIVE_ON_LEFT), right = robotHasToTurn(Settings.Spots.HIVE_ON_RIGHT);
             if (Math.abs(left) > 1 || Math.abs(right) > 1) {
@@ -457,16 +478,26 @@ public class MainTeleOp extends OpMode {
         if (robot.now.poseGood) telemetry.addData("Aim", "%s, %.0f in", robot.plan.reason, robot.plan.distance);
         else telemetry.addData("Aim", backupShotsOn ? "Backup shots: A, X or B" : "Can't aim without the position. Press Y for the backup shots.");
         telemetry.addData("Wheel", "%.0f of %.0f RPM%s", robot.now.wheelRpm, robot.now.wheelTargetRpm, robot.now.wheelReady ? "  ready" : "");
-        telemetry.addData("Turret", "%.0f of %.0f deg%s", Math.toDegrees(robot.now.turretAngle),
-                Math.toDegrees(robot.now.turretTarget), robot.now.turretReady ? "  ready" : "");
+        if (!robot.turret.isMissing()) {
+            telemetry.addData("Turret", "%.0f of %.0f deg%s", Math.toDegrees(robot.now.turretAngle),
+                    Math.toDegrees(robot.now.turretTarget), robot.now.turretReady ? "  ready" : "");
+        }
         if (Settings.Shooter.SPEED_TRIM != 0 || Settings.Turret.TRIM_DEGREES != 0) {
             telemetry.addData("Aim fix", "%+.0f%% speed, %+.0f degrees left", Settings.Shooter.SPEED_TRIM * 100, Settings.Turret.TRIM_DEGREES);
+            if (backupShotsOn && isTurretFixed() && Settings.Turret.TRIM_DEGREES != 0) {
+                telemetry.addLine("Left and right do nothing for the backup shots. Turn the turret a tiny bit by hand.");
+            }
         }
         telemetry.addData("Position", robot.now.poseGood ? robot.now.pose.toString() : "LOST. " + howToSetPosition());
         telemetry.addData("Counters", "in %d, shot %d. %s", robot.balls.getTakenIn(), robot.balls.getShots(), robot.balls.compare());
         telemetry.addData("Time left", "%.0f     loop %.0f ms     battery %.1f V", 120 - match.seconds(), robot.now.loopMs, robot.now.batteryVolts);
         robot.showWarnings(telemetry);
         showReminders();
+    }
+
+    /** True when the turret always faces the front, because it has no motor or it's switched off. */
+    private boolean isTurretFixed() {
+        return !robot.turret.canTurn() && !robot.turret.isBroken();
     }
 
     /** How many degrees the robot has to turn by itself for this backup shot, because the turret can't turn that far. Left is positive. */

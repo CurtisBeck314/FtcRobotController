@@ -1,16 +1,21 @@
 package org.firstinspires.ftc.teamcode.robot;
 
+import com.qualcomm.robotcore.hardware.CRServo;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.teamcode.Settings;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
  * Points the shooter. Works with a motor, with a servo, or with no turret at all (then the whole
  * robot turns instead).
+ *
+ * Our turret turns on two spinning servos right now. Nothing can tell us where they point, so for this code that's
+ * "no turret at all". It has to face the front, and getOutOfReach() is how far the robot has to turn.
  *
  * An encoder only knows how far it turned, not where it started. So the turret has to face the
  * front the first time you press INIT after turning the robot on. After that it remembers where
@@ -26,6 +31,7 @@ import java.util.List;
 public final class Turret {
     private final Motor motor;              // null if it isn't a motor
     private final Servo servo;              // null if it isn't a servo
+    private final List<CRServo> holdStill = new ArrayList<>();      // the two spinning servos, only if HOLD_TURRET_STILL is on
     private double frontTicks;              // what the encoder reads when the turret faces the front
     private double angle;
     private double rate;
@@ -59,7 +65,18 @@ public final class Turret {
         }
         motor = foundMotor;
         servo = foundServo;
+        if (Settings.Turret.HOLD_TURRET_STILL) {
+            findSpinner(hardwareMap, Settings.Names.TURRET_SPIN_1, problems);
+            findSpinner(hardwareMap, Settings.Names.TURRET_SPIN_2, problems);
+        }
         if (motor != null) findFront();
+    }
+
+    private void findSpinner(HardwareMap hardwareMap, String name, List<String> problems) {
+        if (name.isEmpty()) return;
+        CRServo spinner = hardwareMap.tryGet(CRServo.class, name);
+        if (spinner == null) problems.add("No spinning servo called \"" + name + "\"");
+        else holdStill.add(spinner);
     }
 
     /** Use the front we remember, unless it makes no sense. */
@@ -198,6 +215,8 @@ public final class Turret {
 
     /** Move toward the target. Call once per loop, only while the match is running. */
     public void act() {
+        // Power 0 makes them hold still. Without it they're limp. (The SDK only sends the same power twice a second, so this is cheap.)
+        for (CRServo spinner : holdStill) spinner.setPower(0);
         // If we can't tell where it points, the next program can't either. (With the turret left out, we don't know anything new.)
         if (motor != null) MatchMemory.turretBroke = isBroken();
         if (!asked) return;

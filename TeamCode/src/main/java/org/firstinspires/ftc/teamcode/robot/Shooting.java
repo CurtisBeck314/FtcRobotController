@@ -10,7 +10,7 @@ import org.firstinspires.ftc.teamcode.Settings;
  * States:
  *   OFF       not shooting
  *   GET_READY waiting for the wheel speed and the turret
- *   FEED      pushing balls in
+ *   FEED      pushing balls in (Robot opens the trigger first, and the transfer waits for that)
  *   TIP_PAUSE we think that ball tipped the hive, so wait for it to stop moving
  *   DONE      nothing left to shoot. Starts over if the intake gets another ball.
  */
@@ -106,6 +106,11 @@ public final class Shooting {
 
     public boolean isDone() {
         return state == State.DONE;
+    }
+
+    /** True from the moment somebody asks to shoot until they stop asking, or there's nothing left to shoot. */
+    public boolean isOn() {
+        return state != State.OFF && state != State.DONE;
     }
 
     /** What it's doing or waiting for, in plain words. */

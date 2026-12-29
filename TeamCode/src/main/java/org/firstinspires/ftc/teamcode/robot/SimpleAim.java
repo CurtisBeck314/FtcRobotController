@@ -15,7 +15,7 @@ import org.firstinspires.ftc.teamcode.shared.Snapshot;
  */
 public final class SimpleAim {
     /** About how long a ball is in the air. */
-    private static final double SECONDS_IN_AIR = 0.6;
+    private static final double SECONDS_IN_AIR = 0.4;
     /** Half the depth of the hive frame, in inches. */
     private static final double HIVE_EDGE = 19.5;
 
@@ -72,6 +72,18 @@ public final class SimpleAim {
             }
         }
         return table[table.length - 1][column];
+    }
+
+    /**
+     * The same spot, but far enough from the walls to turn. A turned robot takes up more room, and when it leans on a
+     * wall, the wall holds it a few degrees off.
+     */
+    public static Pose roomToTurn(Pose spot) {
+        double wall = 70.5;
+        double halfRobot = wall - Math.abs(Settings.Position.RESET_X);      // it's flat on the wall there
+        double room = halfRobot * (Math.abs(Math.cos(spot.heading)) + Math.abs(Math.sin(spot.heading)));
+        double most = wall - 0.5 - room;
+        return new Pose(Math.max(-most, Math.min(most, spot.x)), Math.max(-most, Math.min(most, spot.y)), spot.heading);
     }
 
     /**

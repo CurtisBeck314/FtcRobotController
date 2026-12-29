@@ -43,6 +43,9 @@ public class Aimer {
     private double lastTurret, lastTurretTime = -1;
     private double lastRpm, rpmRate, lastRpmTime = -1, lastOrder, lastOrderTime = -1;
 
+    // How fast the direction to shoot in is swinging around as we drive past, over the field (radians per second).
+    private double swing;
+
     // How quickly the robot is speeding up or slowing down, in field directions (inches per second, per second).
     private double accelX, accelY, lastVx, lastVy, lastMotionTime = -1;
 
@@ -118,6 +121,7 @@ public class Aimer {
         rpm = clamp(rpm, AimSettings.wheelMinRpm, AimSettings.wheelMaxRpm);
         haveLast = true;
         result.possible = true;
+        swing = swingOf(launch, hive, flown ? result.flightTime : row.time);
         double trimmed = 1 + trimSpeed;
         result.wheelRpm = wheelOrder(now) * trimmed;
         result.wheelRpmLow = trimmed * rpm * row.rpmLow / row.rpm;
@@ -149,6 +153,12 @@ public class Aimer {
         lastVx = now.motion.vx;
         lastVy = now.motion.vy;
         lastMotionTime = now.time;
+    }
+
+    /** Drive past the HIVE and the direction to it swings around, faster when we're closer. */
+    private double swingOf(Launch launch, Hive hive, double airTime) {
+        double dx = hive.x - launch.vx * airTime - launch.x, dy = hive.yAt(AimSettings.aimUp) - launch.vy * airTime - launch.y;
+        return (launch.vx * Math.sin(direction) - launch.vy * Math.cos(direction)) / Math.max(12, Math.hypot(dx, dy));
     }
 
     // ================================================================== finding the aim
@@ -221,6 +231,7 @@ public class Aimer {
     /** Turns the field direction into a turret angle, ahead of time by the turret's lag. False if out of reach. */
     private boolean turretOrder(Launch launch, Snapshot now) {
         double wanted = direction - AimSettings.launchSide + trimTurret - launch.heading;     // at the moment the ball leaves
+        if (AimSettings.turretMax - AimSettings.turretMin < 0.001) return robotOrder(wanted, now);
         wanted = nearestTurn(wanted, now.turretAngle);
 
         // How fast that answer is moving, from the last loop to this one (smoothed).
@@ -249,6 +260,22 @@ public class Aimer {
         aboutToSwing = soon > AimSettings.turretMax && soon - 2 * Math.PI >= AimSettings.turretMin
                 || soon < AimSettings.turretMin && soon + 2 * Math.PI <= AimSettings.turretMax;
         return reached;
+    }
+
+    /**
+     * The turret stays put, so the whole robot has to turn. turnRobot is how far it's off right now, and turretRate is
+     * how fast that grows if the robot keeps turning the way it is. TurnToAim turns those two into a turning speed.
+     */
+    private boolean robotOrder(double wanted, Snapshot now) {
+        double rate = swing - now.motion.turn;
+        double offNow = Pose.wrap(wanted - rate * AimSettings.feedDelay - AimSettings.turretMin);
+        atTheEnd = true;
+        aboutToSwing = false;
+        lastTurretTime = -1;
+        result.turretAngle = AimSettings.turretMin;
+        result.turretRate = rate;
+        result.turnRobot = offNow;
+        return Math.abs(offNow) < Math.toRadians(1);
     }
 
     /** True when the turret is pushed against the end of its travel (or there's no turret), so it isn't following along. */

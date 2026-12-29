@@ -1,12 +1,16 @@
 package org.firstinspires.ftc.teamcode.checks;
 
+import com.qualcomm.hardware.gobilda.GoBildaPinpointDriver;
 import com.qualcomm.hardware.lynx.LynxModule;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
+import com.qualcomm.robotcore.hardware.AnalogInput;
 import com.qualcomm.robotcore.hardware.CRServo;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
+import com.qualcomm.robotcore.hardware.DigitalChannel;
 import com.qualcomm.robotcore.hardware.HardwareDevice;
+import com.qualcomm.robotcore.hardware.PwmControl;
 import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
@@ -17,18 +21,23 @@ import org.firstinspires.ftc.teamcode.robot.Robot;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 
 /**
- * Run this first. It finds every motor on the robot by itself, so it works no matter what they're
+ * Run this first. It finds every motor and servo on the robot by itself, so it works no matter what they're
  * called, and it's how we learn the names.
  *
  * ROBOT UP ON BLOCKS.
  *
- *   D-pad up/down     pick a motor
+ *   D-pad up/down     pick a motor or a servo
  *   Hold A            run it forward, gently
  *   Hold B            run it backward
- *   D-pad left/right  how much power (starts at 0.2)
+ *   D-pad left/right  how much power the motors get (starts at 0.2)
+ *   Y                 go to the sensor page, and back again
  *
+ * Nothing moves unless you're holding A or B.
+ *
+ * MOTORS
  * The turret motor only runs for a moment each time you press, so it can't wind its wires up. If your turret
  * motor isn't the one called TURRET_MOTOR in Settings, just tap the button.
  *
@@ -44,10 +53,29 @@ import java.util.List;
  * For the left wheels that's right. Don't change anything because of it.
  *
  * If two motors turn the same wheel, they'll both show ticks when either one runs.
+ *
+ * SERVOS
+ *   "Trigger"            A opens it (0.5), B closes it (1.0).
+ *   any other servo      A goes to 0.55, B goes to 0.45. The first press can be a bigger jump, because we don't
+ *                        know where the servo was. FINGERS OUT.
+ *   a spinning servo     A short, gentle nudge each time you press. A is forward, B is backward. If two of them
+ *                        turn the turret, write down which way it goes on A for each one. If they don't match,
+ *                        one of them has to be reversed before they can both run.
+ * When you let go, a servo goes limp.
+ *
+ * THE SENSOR PAGE (Y)
+ * Shows every encoder, analog input and digital input, live. Nothing can move on this page. Turn the turret by hand
+ * from one side to the other. If something measures the turret, it gets a >> in front.
+ *   - If it's a motor's ticks that change, the turret's encoder is plugged into that motor's port.
+ *   - If nothing changes, nothing measures the turret, or its wire goes to a port with no name in the configuration.
+ * Wait until all the wheels have stopped before you open it. Press Y twice to start over.
  */
 @TeleOp(name = "1 Motor Check", group = "2 Tests")
 public class MotorCheck extends OpMode {
     private final List<DcMotorEx> motors = new ArrayList<>();
+    private final List<Servo> servos = new ArrayList<>();
+    private final List<CRServo> spinners = new ArrayList<>();       // servos that keep spinning, like a motor
+    /** Everything you can pick: first the motors, then the servos, then the spinning servos. */
     private final List<String> names = new ArrayList<>();
     private final List<String> results = new ArrayList<>();
     private final List<String> others = new ArrayList<>();
@@ -58,27 +86,73 @@ public class MotorCheck extends OpMode {
     private double topAmps;
     private double topSpeed;
     private final ElapsedTime running = new ElapsedTime();
+    private final ElapsedTime sinceRunning = new ElapsedTime();
+
     /** How long the turret motor may run each time, in seconds. */
     private static final double TURRET_NUDGE = 0.2;
+    /** The same for a spinning servo, because it might turn the turret too. */
+    private static final double SPINNER_NUDGE = 0.3;
+    private static final double SPINNER_POWER = 0.15;
     private boolean nudged;
+
+    private static final String TRIGGER_NAME = "Trigger";
+    private static final double TRIGGER_OPEN = 0.5;
+    private static final double TRIGGER_CLOSED = 1.0;
+    /** Where any other servo goes. It's a small step, because we don't know what's attached to it. */
+    private static final double SERVO_ON_A = 0.55;
+    private static final double SERVO_ON_B = 0.45;
+
+    // ---- the sensor page. The lists go in this order: motors, then analog inputs, then digital inputs.
+    private final List<AnalogInput> analogs = new ArrayList<>();
+    private final List<DigitalChannel> digitals = new ArrayList<>();
+    private final List<String> sensorNames = new ArrayList<>();
+    private boolean sensorPage;
+    private double[] atStart;           // what each one said when the page was opened
+    private double[] mostChange;        // the farthest it has been from that
+    /** Smaller changes than these are just noise. */
+    private static final double ENOUGH_TICKS = 5;
+    private static final double ENOUGH_VOLTS = 0.1;
 
     @Override
     public void init() {
         for (LynxModule hub : hardwareMap.getAll(LynxModule.class)) hub.setBulkCachingMode(LynxModule.BulkCachingMode.AUTO);
-        motors.addAll(hardwareMap.getAll(DcMotorEx.class));
-        Collections.sort(motors, (one, other) -> (one.getConnectionInfo()).compareTo(other.getConnectionInfo()));
+
+        motors.addAll(inOrder(hardwareMap.getAll(DcMotorEx.class)));
         for (DcMotorEx motor : motors) {
             motor.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
             motor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
-            names.add(nameOf(motor) + "   (" + motor.getConnectionInfo().replace("USB (embedded); ", "") + ")");
-            results.add("");
+            names.add(nameOf(motor) + "   (" + placeOf(motor) + ")");
+            sensorNames.add(nameOf(motor));
             if (isTurret(names.size() - 1)) motor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
         }
-        for (Servo servo : hardwareMap.getAll(Servo.class)) others.add("servo  " + nameOf(servo));
-        for (CRServo servo : hardwareMap.getAll(CRServo.class)) others.add("spinning servo  " + nameOf(servo));
-        for (com.qualcomm.hardware.gobilda.GoBildaPinpointDriver pinpoint
-                : hardwareMap.getAll(com.qualcomm.hardware.gobilda.GoBildaPinpointDriver.class)) others.add("pinpoint  " + nameOf(pinpoint));
+        // We don't tell the servos anything here, because that could make them move.
+        servos.addAll(inOrder(hardwareMap.getAll(Servo.class)));
+        for (Servo servo : servos) names.add(nameOf(servo) + "   (servo, " + placeOf(servo) + ")");
+        spinners.addAll(inOrder(hardwareMap.getAll(CRServo.class)));
+        for (CRServo spinner : spinners) names.add(nameOf(spinner) + "   (spinning servo, " + placeOf(spinner) + ")");
+        for (int i = 0; i < names.size(); i++) results.add("");
+
+        analogs.addAll(inOrder(hardwareMap.getAll(AnalogInput.class)));
+        for (AnalogInput analog : analogs) {
+            sensorNames.add(nameOf(analog));
+            others.add("analog input  " + nameOf(analog));
+        }
+        digitals.addAll(inOrder(hardwareMap.getAll(DigitalChannel.class)));
+        for (DigitalChannel digital : digitals) {
+            sensorNames.add(nameOf(digital));
+            others.add("digital input  " + nameOf(digital));
+        }
+        for (GoBildaPinpointDriver pinpoint : hardwareMap.getAll(GoBildaPinpointDriver.class)) {
+            others.add("pinpoint  " + nameOf(pinpoint));
+        }
         telemetry.setMsTransmissionInterval(100);
+    }
+
+    /** Sorts them by the port they're plugged into. */
+    private <T extends HardwareDevice> List<T> inOrder(List<T> devices) {
+        List<T> sorted = new ArrayList<>(devices);
+        Collections.sort(sorted, (one, other) -> placeOf(one).compareTo(placeOf(other)));
+        return sorted;
     }
 
     private String nameOf(HardwareDevice device) {
@@ -87,10 +161,15 @@ public class MotorCheck extends OpMode {
         return all.toString();
     }
 
+    private static String placeOf(HardwareDevice device) {
+        return device.getConnectionInfo().replace("USB (embedded); ", "");
+    }
+
     @Override
     public void init_loop() {
-        telemetry.addLine("Found " + motors.size() + " motors. ROBOT UP ON BLOCKS, then press PLAY.");
-        for (String name : names) telemetry.addLine("  motor  " + name);
+        telemetry.addLine("ROBOT UP ON BLOCKS, then press PLAY.");
+        telemetry.addLine("Found: motors " + motors.size() + ", servos " + servos.size() + ", spinning servos " + spinners.size());
+        for (String name : names) telemetry.addLine("  " + name);
         for (String other : others) telemetry.addLine("  " + other);
     }
 
@@ -101,24 +180,52 @@ public class MotorCheck extends OpMode {
 
     @Override
     public void loop() {
-        if (motors.isEmpty()) {
-            telemetry.addLine("No motors in this configuration. Check the active configuration on the Driver Station.");
-            return;
+        if (gamepad1.yWasPressed()) {
+            sensorPage = !sensorPage;
+            if (sensorPage) rememberSensors();
+            Robot.forgetPresses(gamepad1);      // so D-pad presses from one page don't count on the other
         }
-        boolean forward = gamepad1.a && !gamepad1.start;           // START + A is for connecting a gamepad
-        boolean backward = gamepad1.b && !forward;
-        boolean run = forward || backward;
+        // START + A and START + B are for connecting a gamepad.
+        boolean forward = gamepad1.a && !gamepad1.start;
+        boolean backward = gamepad1.b && !gamepad1.start && !forward;
+        boolean run = (forward || backward) && !sensorPage && !names.isEmpty();
         // The turret can rip its wires if it keeps going, so it only gets a nudge.
-        if (isTurret(picked) && wasRunning && running.seconds() > TURRET_NUDGE) nudged = true;
+        if (wasRunning && running.seconds() > longestRun()) nudged = true;
         if (!run) nudged = false;
         if (nudged) run = false;
 
-        if (!run) {
-            if (gamepad1.dpadUpWasPressed()) picked = (picked + motors.size() - 1) % motors.size();
-            if (gamepad1.dpadDownWasPressed()) picked = (picked + 1) % motors.size();
+        if (!run && !wasRunning && !sensorPage && !names.isEmpty()) {
+            if (gamepad1.dpadUpWasPressed()) picked = (picked + names.size() - 1) % names.size();
+            if (gamepad1.dpadDownWasPressed()) picked = (picked + 1) % names.size();
         }
-        if (gamepad1.dpadLeftWasPressed()) power = Math.max(0.1, power - 0.1);
-        if (gamepad1.dpadRightWasPressed()) power = Math.min(1.0, power + 0.1);
+        boolean canChangePower = !sensorPage && isMotor(picked);        // only while the power is on the screen
+        if (gamepad1.dpadLeftWasPressed() && canChangePower) power = Math.max(0.1, power - 0.1);
+        if (gamepad1.dpadRightWasPressed() && canChangePower) power = Math.min(1.0, power + 0.1);
+
+        if (run && !wasRunning) running.reset();
+        if (run) sinceRunning.reset();
+
+        if (!sensorPage) telemetry.addLine("D-pad picks. Hold A forward, B backward. Y = sensor page.");
+        motorTask(run, forward);
+        servoTask(run, forward);
+        spinnerTask(run, forward);
+        wasRunning = run;
+        if (sensorPage) showSensors();
+        else showList();
+    }
+
+    /** The most seconds the picked one may run each time you press. */
+    private double longestRun() {
+        if (isTurret(picked)) return TURRET_NUDGE;
+        if (isSpinner(picked)) return SPINNER_NUDGE;
+        return Double.POSITIVE_INFINITY;
+    }
+
+    private void motorTask(boolean run, boolean forward) {
+        for (int i = 0; i < motors.size(); i++) {
+            if (!run || i != picked) stopIfMoving(motors.get(i));
+        }
+        if (!isMotor(picked) || sensorPage) return;
 
         DcMotorEx motor = motors.get(picked);
         double ticks = motor.getCurrentPosition();
@@ -126,14 +233,8 @@ public class MotorCheck extends OpMode {
             startTicks = ticks;
             topAmps = 0;
             topSpeed = 0;
-            running.reset();
-        }
-        wasRunning = run;
-        for (DcMotorEx other : motors) {
-            if (other != motor) stopIfMoving(other);
         }
         if (run) motor.setPower(forward ? power : -power);
-        else stopIfMoving(motor);
 
         double speed = motor.getVelocity();
         double amps = motor.getCurrent(CurrentUnit.AMPS);
@@ -144,30 +245,133 @@ public class MotorCheck extends OpMode {
             double moved = (ticks - startTicks) * (forward ? 1 : -1);
             String encoder = Math.abs(moved) < 5 ? "NOT MOVING" : (moved > 0 ? "OK"
                     : isTurret(picked) ? "BACKWARD (swap its two power wires)" : "BACKWARD (that's fine)");
-            results.set(picked, String.format(java.util.Locale.US, "encoder %s, %.0f ticks/s, %.1f A at %.1f power",
+            results.set(picked, String.format(Locale.US, "encoder %s, %.0f ticks/s, %.1f A at %.1f power",
                     encoder, topSpeed, topAmps, power));
-        }
-
-        telemetry.addLine("D-pad picks. Hold A forward, B backward.");
-        telemetry.addLine("Motors with REVERSED = true in Settings (like the left wheels) go backward on A here. That's right.");
-        for (int i = 0; i < motors.size(); i++) {
-            telemetry.addLine((i == picked ? "> " : "   ") + names.get(i));
-            if (!results.get(i).isEmpty()) telemetry.addLine("        " + results.get(i));
         }
         telemetry.addData("Power", "%.1f", power);
         telemetry.addData("Now", "%.0f ticks, %.0f ticks/s, %.2f A", ticks, speed, amps);
     }
 
+    private void servoTask(boolean run, boolean forward) {
+        if (!isServo(picked)) return;
+        Servo servo = servos.get(picked - motors.size());
+        boolean trigger = nameOf(servo).equalsIgnoreCase(TRIGGER_NAME);
+        if (run) {
+            double position = forward ? SERVO_ON_A : SERVO_ON_B;
+            if (trigger) position = forward ? TRIGGER_OPEN : TRIGGER_CLOSED;
+            servo.setPosition(position);
+            String gate = !trigger ? "" : (forward ? " (open)" : " (closed)");
+            results.set(picked, String.format(Locale.US, "went to %.2f", position) + gate);
+        } else if (wasRunning) {
+            goLimp(servo);
+        }
+    }
+
+    private void spinnerTask(boolean run, boolean forward) {
+        if (isSpinner(picked)) {
+            CRServo spinner = spinners.get(picked - motors.size() - servos.size());
+            if (run) {
+                spinner.setPower(forward ? SPINNER_POWER : -SPINNER_POWER);
+                results.set(picked, "got a nudge " + (forward ? "forward" : "backward"));
+            } else if (wasRunning) {
+                spinner.setPower(0);
+            }
+        }
+        // Once they've had time to stop, let them go limp, so you can turn the turret by hand.
+        if (!run && sinceRunning.seconds() > 0.3) {
+            for (CRServo spinner : spinners) goLimp(spinner);
+        }
+    }
+
+    private void showList() {
+        if (names.isEmpty()) {
+            telemetry.addLine("No motors or servos in this configuration. Check the active configuration on the Driver Station.");
+            return;
+        }
+        telemetry.addLine("Motors with REVERSED = true in Settings (like the left wheels) go backward on A here. That's right.");
+        for (int i = 0; i < names.size(); i++) {
+            telemetry.addLine((i == picked ? "> " : "   ") + names.get(i));
+            if (!results.get(i).isEmpty()) telemetry.addLine("        " + results.get(i));
+        }
+    }
+
+    // ---- the sensor page ----
+
+    private double readSensor(int which) {
+        if (which < motors.size()) return motors.get(which).getCurrentPosition();
+        which -= motors.size();
+        if (which < analogs.size()) return analogs.get(which).getVoltage();
+        which -= analogs.size();
+        return digitals.get(which).getState() ? 1 : 0;
+    }
+
+    private void rememberSensors() {
+        atStart = new double[sensorNames.size()];
+        mostChange = new double[sensorNames.size()];
+        for (int i = 0; i < atStart.length; i++) atStart[i] = readSensor(i);
+    }
+
+    private void showSensors() {
+        List<String> lines = new ArrayList<>();
+        String changed = "";
+        for (int i = 0; i < sensorNames.size(); i++) {
+            double now = readSensor(i);
+            mostChange[i] = Math.max(mostChange[i], Math.abs(now - atStart[i]));
+
+            String says;
+            boolean enough;
+            if (i < motors.size()) {
+                says = String.format(Locale.US, "%.0f ticks, changed %.0f", now, mostChange[i]);
+                enough = mostChange[i] >= ENOUGH_TICKS;
+            } else if (i < motors.size() + analogs.size()) {
+                says = String.format(Locale.US, "%.2f volts, changed %.2f", now, mostChange[i]);
+                enough = mostChange[i] >= ENOUGH_VOLTS;
+            } else {
+                says = now == 1 ? "true" : "false";
+                enough = mostChange[i] > 0;
+            }
+            lines.add((enough ? ">> " : "   ") + sensorNames.get(i) + "   " + says);
+            if (enough) changed += "  " + sensorNames.get(i);
+        }
+        telemetry.addLine("SENSOR PAGE. Nothing moves here. Y = go back. Y twice = start over.");
+        telemetry.addLine("Turn the turret by hand and see what changes.");
+        telemetry.addLine(changed.isEmpty() ? "Nothing has changed yet." : "CHANGED:" + changed);
+        for (String line : lines) telemetry.addLine(line);
+        telemetry.addLine("Found: motors " + motors.size() + ", analog inputs " + analogs.size() + ", digital inputs " + digitals.size());
+        telemetry.addLine("A port only shows up here if it has a name in the configuration.");
+    }
+
+    // ---- little helpers ----
+
+    private boolean isMotor(int which) {
+        return which < motors.size();
+    }
+
+    private boolean isServo(int which) {
+        return which >= motors.size() && which < motors.size() + servos.size();
+    }
+
+    private boolean isSpinner(int which) {
+        return which >= motors.size() + servos.size() && which < names.size();
+    }
+
     private boolean isTurret(int which) {
-        return !Settings.Names.TURRET_MOTOR.isEmpty() && names.get(which).startsWith(Settings.Names.TURRET_MOTOR + " ");
+        return isMotor(which) && !Settings.Names.TURRET_MOTOR.isEmpty() && names.get(which).startsWith(Settings.Names.TURRET_MOTOR + " ");
     }
 
     private static void stopIfMoving(DcMotorEx motor) {
         if (motor.getPower() != 0) motor.setPower(0);
     }
 
+    /** Turns the servo's signal off, so it stops pushing. */
+    private static void goLimp(HardwareDevice servo) {
+        if (servo instanceof PwmControl) ((PwmControl) servo).setPwmDisable();
+    }
+
     @Override
     public void stop() {
         for (DcMotorEx motor : motors) motor.setPower(0);
+        servoTask(false, false);
+        if (wasRunning && isSpinner(picked)) spinners.get(picked - motors.size() - servos.size()).setPower(0);
     }
 }

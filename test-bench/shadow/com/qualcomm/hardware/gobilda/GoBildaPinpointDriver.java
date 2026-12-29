@@ -44,6 +44,8 @@ public class GoBildaPinpointDriver implements HardwareDevice {
     public void blink(double seconds) { x = y = h = 0; saidLeft = saidForward = 0; saidScale = 1; saidForwardReversed = saidSidewaysReversed = false; readyAt = hub.world.t + seconds; }
     public void powerBlink(double seconds) { blink(seconds); } public void blink() { blink(0.4); }
     public void setTo(double a, double b, double c) { x = a; y = b; h = c; }
+    /** As if the program before this one had set it up and left it counting: it knows right where the robot is. */
+    public void knowsWhereWeAre() { x = lastX = c.x; y = lastY = c.y; h = lastH = c.h; }
     public void jump(double dx, double dy, double dh) { x += dx; y += dy; h += dh; }
     /** The real one works its speeds out from the pods too, so a dead pod shows no speed. */
     private void speeds() {

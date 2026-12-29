@@ -10,13 +10,14 @@ import org.firstinspires.ftc.teamcode.robot.MatchMemory;
 import org.firstinspires.ftc.teamcode.robot.Measured;
 import org.firstinspires.ftc.teamcode.robot.Position;
 import org.firstinspires.ftc.teamcode.robot.Robot;
+import org.firstinspires.ftc.teamcode.robot.Sticks;
 import org.firstinspires.ftc.teamcode.shared.Pose;
 
 /**
  * Checks the two odometry pods and fixes their numbers. Do the parts in order.
  *
  *   D-pad up/down   pick a part        A   start it, and A again when you're done
- *   Sticks          drive slowly       B   stop
+ *   Sticks          drive slowly       B   stop       (the same sticks as in TeleOp)
  *
  *   1. FORWARD   Press A, push or drive the robot straight forward about 2 feet, press A.
  *   2. LEFT      Press A, push or drive it straight left about 2 feet, press A.
@@ -96,7 +97,7 @@ public class PositionCheck extends OpMode {
         }
 
         if (running && part == Part.SPIN) robot.drivePowers(0, 0, SPIN_POWER);
-        else robot.drivePowers(-0.4 * gamepad1.left_stick_y, -0.4 * gamepad1.left_stick_x, -0.4 * gamepad1.right_stick_x);
+        else robot.drivePowers(0.4 * Sticks.forward(gamepad1), 0.4 * Sticks.left(gamepad1), 0.4 * Sticks.turn(gamepad1));
         robot.act();
         show(pose);
     }
