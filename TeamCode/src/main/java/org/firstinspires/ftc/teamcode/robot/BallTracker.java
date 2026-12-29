@@ -70,6 +70,12 @@ public final class BallTracker {
         wasFeeding = feeding;
     }
 
+    /** A ball went out and we didn't feel it. */
+    public void addShotWeMissed() {
+        shots++;
+        onBoard = Math.max(0, onBoard - 1);
+    }
+
     public void correct(int change) {
         onBoard = Math.max(0, onBoard + change);
     }

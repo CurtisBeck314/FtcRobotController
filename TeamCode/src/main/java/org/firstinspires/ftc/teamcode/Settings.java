@@ -200,6 +200,13 @@ public final class Settings {
         /** Power while shooting. */
         public static double FEED_POWER = 1.0;
         /**
+         * Makes the balls go into the wheel at the same speed on a full battery and a tired one. 0 turns it off, and then FEED_POWER
+         * is used. For example 10.5: it gives the motor 10.5 volts, so 81% power at 13 volts and 91% at 11.5. It has to be less than
+         * the battery ever drops to while shooting, or it can't make up for it.
+         * It only works while shooting, with the trigger open. A motor that's stuck must never get part power (see HOLD_POWER).
+         */
+        public static double FEED_VOLTS = 0;
+        /**
          * Power while picking up. It pushes the balls up against the closed trigger, and the trigger holds them. (With no trigger
          * nothing would hold them back from the wheel, so then the transfer stays off while picking up.)
          */
@@ -334,6 +341,9 @@ public final class Settings {
         /** The smallest bite one ball takes out of the wheel's speed. A bit too low is fine, too high misses balls. GUESS.
          * "3 Count Shots" measures it. */
         public static double RPM_PER_BALL = 55;
+        /** The wheel speed we measured that at. A ball takes a bigger bite out of a faster wheel, so at other speeds the robot
+         * works it out from this. */
+        public static double AT_RPM = 2540;
         /** Count a ball when this much of a bite is missing. Lower catches more, higher ignores more noise. */
         public static double BITE_TO_COUNT = 0.60;
         /** Forgives small leftover errors this slowly. See ShotCounter.java. */

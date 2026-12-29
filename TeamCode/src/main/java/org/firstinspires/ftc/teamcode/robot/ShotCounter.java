@@ -30,14 +30,10 @@ public final class ShotCounter {
     /**
      * Call once per loop. Returns true when a ball just went through.
      *
-     * @param lost     all the speed the wheel has lost so far (see WheelSpeed)
-     * @param canCount true only while balls could be going through
+     * @param lost       all the speed the wheel has lost so far (see WheelSpeed)
+     * @param canCount   true only while balls could be going through
+     * @param rpmPerBall the bite one ball takes at this speed. "3 Count Shots" uses this to try lots of them
      */
-    public boolean update(double lost, boolean canCount, double dt) {
-        return update(lost, canCount, dt, Settings.Counting.RPM_PER_BALL);
-    }
-
-    /** The same, with a different RPM_PER_BALL. "3 Count Shots" uses this to try lots of them. */
     public boolean update(double lost, boolean canCount, double dt, double rpmPerBall) {
         sinceShot += dt;
         if (!canCount) {

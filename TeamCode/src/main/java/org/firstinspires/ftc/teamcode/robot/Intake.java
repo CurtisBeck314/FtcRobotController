@@ -111,7 +111,7 @@ public final class Intake {
      * then hard driving can look like a ball.
      *
      * When the wheels start or stop hard, the battery jumps, and that still makes small bumps. So then it takes a bump twice
-     * as big. If that misses a ball, CountCheck finds it.
+     * as big. That can miss ball two, and then it says 1 until ball three goes in. CountCheck finds all the other ones.
      */
     public boolean checkForBall(double dt, double volts) {
         slowVolts += (volts - slowVolts) * dt / (dt + 0.15);

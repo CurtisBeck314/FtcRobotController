@@ -27,6 +27,8 @@ public final class Transfer {
     private State state = State.OFF;
     private boolean ballAtTrigger;
     private double amps;
+    private double batteryVolts = 12;
+    private double testPower;               // 0 means use the settings
 
     public Transfer(HardwareMap hardwareMap, List<String> problems) {
         motor = new Motor(hardwareMap, Settings.Names.TRANSFER, Settings.Names.TRANSFER_REVERSED, false, problems);
@@ -56,6 +58,16 @@ public final class Transfer {
         ballAtTrigger = false;
     }
 
+    /** Feed with this power instead of the one in Settings. 0 goes back to normal. Only for "Shooter Study". */
+    public void setTestPower(double power) {
+        testPower = power;
+    }
+
+    /** Only for FEED_VOLTS. */
+    public void setBattery(double volts) {
+        batteryVolts = volts;
+    }
+
     public void setState(State newState) {
         state = newState;
         switch (state) {
@@ -66,7 +78,8 @@ public final class Transfer {
                 motor.setPower(ballAtTrigger ? Settings.Transfer.HOLD_POWER : Settings.Transfer.PICKUP_POWER);
                 break;
             case FEED:
-                motor.setPower(Settings.Transfer.FEED_POWER);
+                double volts = Settings.Transfer.FEED_VOLTS;
+                motor.setPower(testPower > 0 ? testPower : volts > 0 ? Math.min(1, volts / Math.max(8, batteryVolts)) : Settings.Transfer.FEED_POWER);
                 break;
             case OUT:
                 motor.setPower(Settings.Transfer.OUT_POWER);

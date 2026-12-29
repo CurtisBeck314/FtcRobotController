@@ -4,7 +4,7 @@ import com.qualcomm.robotcore.hardware.CRServo;
 import com.qualcomm.robotcore.hardware.ServoController;
 
 /** A pretend spinning servo (the SDK calls it a CRServo), like the two on the turret. It holds still at 0, but only if somebody sent that 0. */
-public final class FakeSpinningServo implements CRServo, World.Thing {
+public final class FakeSpinningServo implements CRServo, com.qualcomm.robotcore.hardware.PwmControl, World.Thing {
     public final String name; private final FakeHub hub;
     /** NaN while it's limp, so a hand can push it around. */ public double power = Double.NaN;
     private double known = Double.NaN, knownAt = -1;
@@ -35,4 +35,11 @@ public final class FakeSpinningServo implements CRServo, World.Thing {
     @Override public int getVersion() { return 1; }
     @Override public void resetDeviceConfigurationForOpMode() { }
     @Override public void close() { }
+    @Override public void setPwmRange(PwmRange range) { }
+    @Override public PwmRange getPwmRange() { return PwmRange.defaultRange; }
+    @Override public void setPwmEnable() { if (Double.isNaN(power)) power = 0; }
+    @Override public void setPwmDisable() { if (hub.command()) goLimp(); }
+    @Override public boolean isPwmEnabled() { return !Double.isNaN(power); }
+    @Override public void setPulseWidth(double us) { setPower((us - 1500) / 900); }
+    @Override public double getPulseWidth() { return 1500 + 900 * getPower(); }
 }

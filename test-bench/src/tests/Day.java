@@ -73,7 +73,7 @@ public final class Day {
     }
     static void shots() {
         carry(-12.75, -45, 90); begin(new CountShots(), "3 Count Shots"); int wrong = 0;
-        for (int round = 0; round < 5 && !(round >= 3 && !m.says("do at least")); round++) { p.onBoard = 4; int was = p.shot; tapA(); m.run(1, null); m.runUntil(12, () -> m.says("A = shoot")); say("   shot " + (p.shot - was) + ", " + String.join(" / ", m.screen).replace("\n", " ")); if (!m.says("counted 4")) wrong++; }
+        for (int round = 0; round < 5 && !(round >= 3 && !m.says("do at least")); round++) { p.onBoard = 4; int was = p.shot; tapA(); m.run(1, null); m.runUntil(12, () -> m.says("A (cross) = shoot")); say("   shot " + (p.shot - was) + ", " + String.join(" / ", m.screen).replace("\n", " ")); if (!m.says("counted 4")) wrong++; }
         screen("3 Count Shots, done"); double w = Settings.Spots.STRAIGHT[0] * 2 * Math.PI / 60, dip = (w - Math.sqrt(w * w - 2 * p.ballJoules * Math.pow(Settings.Spots.STRAIGHT[0], 2) / 9e6 / p.wheel.inertia)) * 60 / 2 / Math.PI; check("bite", Settings.Counting.RPM_PER_BALL < dip * 1.3 && Settings.Counting.RPM_PER_BALL > dip * 0.4, f("real bite about %.0f", dip)); end();
     }
     static void feed() { p.floor.clear(); p.floor.add(new double[]{p.chassis.x + 10 * Math.cos(p.chassis.h), p.chassis.y + 10 * Math.sin(p.chassis.h)}); }
@@ -118,7 +118,7 @@ public final class Day {
         carry(-12.75, -61.4, 90); p.weight = -1000; p.audienceUp = true; p.setAlliance(true); p.weight = -1000; begin(new TuneShots(), "8 Shot Tuner"); int two = 0; boolean moved = false;
         for (int ball = 0; ball < 30 && !m.says("Done! Press START"); ball++) {
             if (m.says("Now the farther place (Y)") && !moved) { screen("told to move"); if (Settings.Names.TURRET_MOTOR.isEmpty()) carry(-57.8, -57.8, 45); else carry(-61.4, -61.4, 90); tap(b -> m.pad1.y = b); screen("pressed Y"); moved = true; }
-            p.onBoard = 1; int before = p.shots.size(); tapA(); double limit = m.time() + 9; while (!m.says("WHAT DID IT DO") && !m.says("A = shoot") && m.time() < limit) m.run(0.1, null);
+            p.onBoard = 1; int before = p.shots.size(); tapA(); double limit = m.time() + 9; while (!m.says("WHAT DID IT DO") && !m.says("A (cross) = shoot") && m.time() < limit) m.run(0.1, null);
             if (!m.says("WHAT DID IT DO")) { screen("didn't shoot"); break; }
             m.run(1, null); if (p.shots.size() == before) { screen("no ball!"); tap(b -> m.pad1.dpad_left = b); continue; }
             double[] s = p.shots.get(before); if (p.shots.size() > before + 1) two++;

@@ -5,6 +5,7 @@ import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.teamcode.Settings;
+import org.firstinspires.ftc.teamcode.robot.Intake;
 import org.firstinspires.ftc.teamcode.robot.Measured;
 import org.firstinspires.ftc.teamcode.robot.Robot;
 import org.firstinspires.ftc.teamcode.robot.ShotCounter;
@@ -14,7 +15,9 @@ import org.firstinspires.ftc.teamcode.robot.ShotCounter;
  *
  * Point the robot at something safe to shoot at. Safety glasses on.
  *
- *   D-pad up/down   how many balls you loaded
+ *   Right bumper    hold it to pick up balls. It stops at four, and it knows how many it got
+ *   Left bumper     hold it to push them back out
+ *   D-pad up/down   fix how many are in it, or tell it if you loaded them by hand
  *   A               shoot them all and count them
  *   B               stop
  *   Y               the number of balls was wrong, forget that round
@@ -57,17 +60,21 @@ public class CountShots extends OpMode {
     private int rounds;
     private boolean canForget;              // there's a last round, and it hasn't been forgotten yet
     private double numberBefore;            // RPM_PER_BALL before this program changed it
+    private double speedBefore;             // and AT_RPM
+    private double shotAt;                  // the wheel speed we shoot at in this program
 
     @Override
     public void init() {
         robot = new Robot(hardwareMap, "Count Shots");
         numberBefore = Settings.Counting.RPM_PER_BALL;
+        speedBefore = Settings.Counting.AT_RPM;
+        shotAt = Settings.Spots.STRAIGHT[0];
         telemetry.setMsTransmissionInterval(100);
     }
 
     @Override
     public void init_loop() {
-        telemetry.addLine("Safety glasses on. Point the shooter at something safe. The turret stays where you put it. Press PLAY.");
+        telemetry.addLine("Safety glasses on. It shoots out over the INTAKE side. Point that at something safe. The turret stays where you put it. Press PLAY.");
         robot.initTask(gamepad1, telemetry);
     }
 
@@ -87,14 +94,19 @@ public class CountShots extends OpMode {
             case WAIT:
                 robot.spin(0);
                 robot.setFeedAnyway(false);
+                pickUpTask();
                 if (gamepad1.dpadUpWasPressed()) loaded = Math.min(4, loaded + 1);
                 if (gamepad1.dpadDownWasPressed()) loaded = Math.max(1, loaded - 1);
                 if (gamepad1.yWasPressed()) forgetRound();
-                if (aPressed) goTo(Step.SPIN_UP);
+                if (aPressed) {
+                    robot.askIntake(Intake.Ask.OFF);
+                    robot.balls.setOnBoard(loaded);
+                    goTo(Step.SPIN_UP);
+                }
                 break;
 
             case SPIN_UP:
-                robot.spin(Settings.Spots.STRAIGHT[0]);
+                robot.spin(shotAt);
                 if (!robot.now.wheelReady) sinceNotReady.reset();
                 if (sinceNotReady.seconds() > 0.7) {
                     loops = 0;
@@ -117,6 +129,14 @@ public class CountShots extends OpMode {
         }
         robot.act();
         show();
+    }
+
+    private void pickUpTask() {
+        boolean in = gamepad1.right_bumper;
+        boolean out = gamepad1.left_bumper;
+        robot.askIntake(out ? Intake.Ask.OUT : in ? Intake.Ask.IN : Intake.Ask.OFF);
+        int count = robot.balls.getOnBoard();
+        if (in && count > 0) loaded = Math.min(4, count);
     }
 
     private void record() {
@@ -154,7 +174,7 @@ public class CountShots extends OpMode {
         int best = 0;
         // Only numbers we'd really use. With no balls at all, a very low number can still count some, from noise.
         for (int i = 0; i < TRIES; i++) if (FIRST + i * STEP_SIZE >= LOWEST) best = Math.max(best, right[i]);
-        if (best == 0) return "No number counted this right. Did all " + loaded + " come out? If not, press Y and do it again."
+        if (best == 0) return "No number counted this right. Did all " + loaded + " come out? If not, press Y (triangle) and do it again."
                 // A heavy wheel hardly notices a light ball. More rounds won't help, so don't let them keep trying.
                 + (rounds >= 3 ? "\nIf they did come out every time, this wheel hardly feels a ball, so the count will be off. It still shoots them all. "
                 + "Go on to the next test, and fix the count with the D-pad in TeleOp." : "");
@@ -172,6 +192,7 @@ public class CountShots extends OpMode {
         }
         double low = FIRST + bestStart * STEP_SIZE;
         double high = low + (bestLength - 1) * STEP_SIZE;
+        Measured.put("Counting.AT_RPM", shotAt);
         Measured.set("Counting.RPM_PER_BALL", Math.max(LOWEST, Math.rint((low + high) / 2)));
         return String.format(java.util.Locale.US, "Anything from %.0f to %.0f gets %d of %d rounds right.\nRPM_PER_BALL = %.0f (saved)",
                 low, high, best, rounds, Settings.Counting.RPM_PER_BALL);
@@ -185,6 +206,7 @@ public class CountShots extends OpMode {
             rightThisRound[i] = false;
         }
         rounds--;
+        Measured.put("Counting.AT_RPM", speedBefore);
         Measured.set("Counting.RPM_PER_BALL", numberBefore);        // pickMiddle() saves a new one if the other rounds have one
         result = "Forgot that round. " + (rounds > 0 ? pickMiddle() : "");
     }
@@ -196,8 +218,9 @@ public class CountShots extends OpMode {
     }
 
     private void show() {
-        telemetry.addLine(step == Step.WAIT ? "Load " + loaded + " balls (D-pad changes it). A = shoot. Y = forget the last round."
-                : step + "   B = stop");
+        if (step == Step.WAIT) telemetry.addLine("Right bumper = pick up balls. Left bumper = push them out.");
+        telemetry.addLine(step == Step.WAIT ? "BALLS IN IT: " + loaded + " (D-pad changes it). A (cross) = shoot. Y (triangle) = forget the last round."
+                : step + "   B (circle) = stop");
         telemetry.addLine(result);
         telemetry.addData("Rounds", rounds + (rounds < 3 ? "   (do at least 3)" : ""));
         telemetry.addData("Wheel", "%.0f of %.0f RPM", robot.now.wheelRpm, robot.now.wheelTargetRpm);

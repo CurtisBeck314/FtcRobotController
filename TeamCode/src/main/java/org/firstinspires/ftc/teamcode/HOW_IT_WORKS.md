@@ -91,7 +91,7 @@ The trigger is a servo gate in front of the shooter wheel. No button moves it. `
 
 The test programs save their answers on the robot in `/sdcard/FIRST/biobuzz/measured.txt`, so nobody has to type them after a battery swap. If you change the same number in `Settings.java`, yours wins. When you have a minute, type the good ones into `Settings.java`, so they're saved with the code.
 
-Run them in this order: 1 Motor Check, 2 Shooter Tuner, 3 Count Shots, 4 Count Intake, 5 Position Check, 6 Drive Check, 8 Shot Tuner. (7 Turret Check is only for a turret with a motor.) Two things stay off until they've been checked:
+Run them in this order: 1 Motor Check, 2 Shooter Tuner, 3 Count Shots, 4 Count Intake, 5 Position Check, 6 Drive Check, 8 Shot Tuner. (7 Turret Check is only for a turret with a motor. Turret Servo Check finds out if the two turret servos work and if they fight each other. It doesn't save anything. Shooter Study shoots about 60 balls at different speeds for a phone video. It finds the shot counter's number by itself, so 3 Count Shots can wait.) Two things stay off until they've been checked:
 
 - **The position.** Until parts 1 and 2 of 5 Position Check both say GOOD, the robot doesn't know where it is. So A, X, B and Park don't work in TeleOp (Y does, and driving does), and Auto shoots its first four balls, drives off the wall and stops there. With a pod wired backward it would drive into a wall.
 - **A turret motor.** We don't have one right now, so skip 7 Turret Check. If we get one, it stays off until that test has been run, because with wrong numbers it could rip a wire.

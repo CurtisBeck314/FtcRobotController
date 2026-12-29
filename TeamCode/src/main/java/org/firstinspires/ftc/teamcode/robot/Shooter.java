@@ -51,9 +51,10 @@ public final class Shooter {
     public boolean update(double dt, double batteryVolts, boolean feeding) {
         wheel.update(dt, batteryVolts);
         boolean canCount = feeding && wheel.getTarget() > 50 && !wheel.isEncoderDead();
-        boolean shot = shots.update(wheel.getLostRpm(), canCount, dt);
+        double bite = biteAt(wheel.getTarget());
+        boolean shot = shots.update(wheel.getLostRpm(), canCount, dt, bite);
         wheel.learnTrim(shots.getForgiven());
-        if (shot) wheel.ballWentThrough();
+        if (shot) wheel.ballWentThrough(bite);
 
         if (backRoller != null) {
             backRoller.update(dt, batteryVolts);
@@ -62,6 +63,14 @@ public final class Shooter {
             rollerLost = backRoller.getLostRpm();
         }
         return shot;
+    }
+
+    /**
+     * How many RPM one ball takes at this wheel speed. The ball has to get up to the wheel's speed, so twice as fast costs
+     * the wheel twice as much. Never less than 35, because the hub's reading jumps around by 43.
+     */
+    private static double biteAt(double rpm) {
+        return Math.max(35, Settings.Counting.RPM_PER_BALL * rpm / Math.max(500, Settings.Counting.AT_RPM));
     }
 
     public boolean isReady() {

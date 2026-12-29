@@ -125,8 +125,8 @@ public final class Flywheel {
     }
 
     /** A ball just took a bite out of the speed. Plain power can't feel that, so tell it, and it pushes harder for a moment. */
-    public void ballWentThrough() {
-        plainRpm = Math.max(0, plainRpm - Settings.Counting.RPM_PER_BALL);
+    public void ballWentThrough(double rpmLost) {
+        plainRpm = Math.max(0, plainRpm - rpmLost);
     }
 
     /** Plain power, no speed control. Only for "2 Shooter Tuner". NaN goes back to normal. */

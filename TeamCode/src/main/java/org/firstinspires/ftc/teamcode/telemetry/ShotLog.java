@@ -22,7 +22,8 @@ import java.nio.charset.StandardCharsets;
 final class ShotLog {
     private static final String HEADER = "shot,time,ball,robot_x,robot_y,robot_heading,"
             + "robot_vx,robot_vy,robot_omega,turret_angle,turret_rate,wheel_target_rpm,wheel_rpm,"
-            + "wheel_rpm_low,battery_v,shooter_power,hood,pose_good,mode,note\n";
+            + "wheel_rpm_low,battery_v,shooter_power,hood,pose_good,mode,note,"
+            + "wheel_rpm_after,transfer_power,since_last\n";
 
     /** How far back to look for the top of the hill, in seconds. */
     private static final double LOOK_BACK = 0.3;
@@ -39,6 +40,7 @@ final class ShotLog {
     private static final int RPM = Columns.indexOf("rpm");
     private static final int RAW = Columns.indexOf("rpm_raw");
     private static final int SHOTS = Columns.indexOf("shot_count");
+    private static final int LAST_SHOT = Columns.indexOf("last_shot_s");
     private static final int MODE = 2; // mode and note are third and fourth in Columns.WORDS
     private static final int NOTE = 3;
 
@@ -50,6 +52,8 @@ final class ShotLog {
     private final double[][] past = new double[KEEP][Columns.NUMBERS.length];
     private long seen = 0;
     private double shotsSoFar = Double.NaN;
+    private double ballBefore = Double.NaN; // when the ball before this one left
+    private double lastShotSoFar = Double.NaN;
     private final String[] wordsBefore = {"", ""};
 
     // The shot we are watching. Its line gets written when the watching time is over.
@@ -72,20 +76,34 @@ final class ShotLog {
 
         if (Double.isNaN(shotsSoFar)) shotsSoFar = now[SHOTS];
         if (now[SHOTS] > shotsSoFar) {
-            double[] top = topOfHill(now);
+            // Sometimes nobody felt the ball leave, and the robot only works out later when that was. Then go by what it says.
+            boolean late = now[LAST_SHOT] != lastShotSoFar && now[LAST_SHOT] > 0 && now[T] - now[LAST_SHOT] > LOOK_BACK;
+            double[] top = late ? rowAt(now[LAST_SHOT], now) : topOfHill(now);
             if (watching) writeShot(top[T]); // the ball before this one stops where this one starts
             watching = true;
             atShot = top.clone();
             firstNumber = shotsSoFar + 1;
             lastNumber = now[SHOTS];
-            mode = wordsBefore[0]; // what it said just before the shot, not after
-            note = wordsBefore[1];
+            mode = late ? row.words[MODE] : wordsBefore[0]; // what it said just before the shot, not after
+            note = late ? row.words[NOTE] : wordsBefore[1];
         } else if (watching && now[T] - atShot[T] > WATCH) {
             writeShot(now[T]);
         }
         shotsSoFar = now[SHOTS];
+        lastShotSoFar = now[LAST_SHOT];
         wordsBefore[0] = row.words[MODE];
         wordsBefore[1] = row.words[NOTE];
+    }
+
+    /** The first loop we still remember at or after this time. */
+    private double[] rowAt(double time, double[] now) {
+        double[] found = now;
+        for (long i = seen - 2; i >= 0 && i > seen - KEEP; i--) {
+            double[] earlier = past[(int) (i % KEEP)];
+            if (earlier[T] < time) break;
+            found = earlier;
+        }
+        return found;
     }
 
     /** Walks back in time from the dip we are in now to the last moment before it started. */
@@ -115,6 +133,11 @@ final class ShotLog {
     private void writeShot(double end) {
         watching = false;
         double low = lowest(end);
+        double after = Double.NaN; // how fast the wheel was going when we stopped watching: did it get its speed back?
+        for (long i = Math.max(0, seen - KEEP); i < seen; i++) {
+            double[] row = past[(int) (i % KEEP)];
+            if (row[T] > atShot[T] && row[T] <= atShot[T] + WATCH && row[T] <= end) after = row[RPM];
+        }
         try {
             if (writer == null) {
                 file = new FileOutputStream(path);
@@ -123,8 +146,15 @@ final class ShotLog {
             }
             for (double number = firstNumber; number <= lastNumber; number++) {
                 fillLine(number, low);
+                line.setLength(line.length() - 1); // its line ending, because there's more
+                line.append(',');
+                add(after, 1);
+                add("transfer_power", 2);
+                TextTools.addNumber(line, number == firstNumber ? atShot[T] - ballBefore : 0, 3);
+                line.append('\n');
                 writer.append(line);
             }
+            ballBefore = atShot[T];
             writer.flush();        // shots are rare, so save each one right away
             file.getFD().sync();   // and make sure it survives somebody switching the robot off
         } catch (IOException e) {

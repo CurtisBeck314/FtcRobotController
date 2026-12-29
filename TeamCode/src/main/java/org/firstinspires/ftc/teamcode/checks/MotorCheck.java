@@ -54,6 +54,9 @@ import java.util.Locale;
  *
  * If two motors turn the same wheel, they'll both show ticks when either one runs.
  *
+ * NO BALLS IN IT. A motor that's stuck at part power can make its hub stop answering. So a stuck one gets turned off after
+ * half a second, until you let go.
+ *
  * SERVOS
  *   "Trigger"            A opens it (0.5), B closes it (1.0).
  *   any other servo      A goes to 0.55, B goes to 0.45. The first press can be a bigger jump, because we don't
@@ -167,7 +170,7 @@ public class MotorCheck extends OpMode {
 
     @Override
     public void init_loop() {
-        telemetry.addLine("ROBOT UP ON BLOCKS, then press PLAY.");
+        telemetry.addLine("ROBOT UP ON BLOCKS, NO BALLS IN IT, then press PLAY.");
         telemetry.addLine("Found: motors " + motors.size() + ", servos " + servos.size() + ", spinning servos " + spinners.size());
         for (String name : names) telemetry.addLine("  " + name);
         for (String other : others) telemetry.addLine("  " + other);
@@ -191,6 +194,7 @@ public class MotorCheck extends OpMode {
         boolean run = (forward || backward) && !sensorPage && !names.isEmpty();
         // The turret can rip its wires if it keeps going, so it only gets a nudge.
         if (wasRunning && running.seconds() > longestRun()) nudged = true;
+        if (wasRunning && isStuck()) nudged = true;
         if (!run) nudged = false;
         if (nudged) run = false;
 
@@ -205,7 +209,7 @@ public class MotorCheck extends OpMode {
         if (run && !wasRunning) running.reset();
         if (run) sinceRunning.reset();
 
-        if (!sensorPage) telemetry.addLine("D-pad picks. Hold A forward, B backward. Y = sensor page.");
+        if (!sensorPage) telemetry.addLine("D-pad picks. Hold A (cross) forward, B (circle) backward. Y (triangle) = sensor page.");
         motorTask(run, forward);
         servoTask(run, forward);
         spinnerTask(run, forward);
@@ -219,6 +223,15 @@ public class MotorCheck extends OpMode {
         if (isTurret(picked)) return TURRET_NUDGE;
         if (isSpinner(picked)) return SPINNER_NUDGE;
         return Double.POSITIVE_INFINITY;
+    }
+
+    /** It pulls hard and nothing turns. (With no encoder wire a motor that turns fine doesn't pull this hard.) */
+    private boolean isStuck() {
+        if (!isMotor(picked) || running.seconds() < 0.5) return false;
+        DcMotorEx motor = motors.get(picked);
+        boolean stuck = Math.abs(motor.getCurrentPosition() - startTicks) < 5 && motor.getCurrent(CurrentUnit.AMPS) > 6 * power;
+        if (stuck) results.set(picked, "STUCK, so it's off. Let go and look what's in the way. Is a ball in it?");
+        return stuck;
     }
 
     private void motorTask(boolean run, boolean forward) {
@@ -333,7 +346,7 @@ public class MotorCheck extends OpMode {
             lines.add((enough ? ">> " : "   ") + sensorNames.get(i) + "   " + says);
             if (enough) changed += "  " + sensorNames.get(i);
         }
-        telemetry.addLine("SENSOR PAGE. Nothing moves here. Y = go back. Y twice = start over.");
+        telemetry.addLine("SENSOR PAGE. Nothing moves here. Y (triangle) = go back. Y twice = start over.");
         telemetry.addLine("Turn the turret by hand and see what changes.");
         telemetry.addLine(changed.isEmpty() ? "Nothing has changed yet." : "CHANGED:" + changed);
         for (String line : lines) telemetry.addLine(line);

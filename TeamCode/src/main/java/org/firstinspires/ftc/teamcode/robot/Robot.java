@@ -263,7 +263,7 @@ public final class Robot {
             // also slow the intake. Those were already counted, unless we thought we were out.
             boolean ourOwn = shooting.isFeeding() && intakeAsk == Intake.Ask.OFF && balls.getOnBoard() > 0;
             // A hub made us wait? Then the last numbers from the intake can't be trusted, and a 0 could look like a ball.
-            if (dt > 0.1 || shooterDt > dt) intake.hubWasSilent();
+            if (hubDead || dt > 0.1 || shooterDt > dt) intake.hubWasSilent();
             boolean bump = intake.checkForBall(dt, now.batteryVolts) && !ourOwn;
             transfer.update(!intake.hasNoEncoder());
             cameIn = countCheck.check(balls.getOnBoard(), bump, intake, transfer) - balls.getOnBoard();
@@ -499,7 +499,7 @@ public final class Robot {
         feedingBefore = feeding;
 
         Intake.Ask ask = intakeAsk;
-        boolean alreadyPullingIn = ask == Intake.Ask.IN && !balls.isFull();
+        boolean alreadyPullingIn = ask == Intake.Ask.IN && !balls.isFull() && !intake.isJammed();
         if (feeding && ask != Intake.Ask.OUT && !alreadyPullingIn) {
             // The intake helps push balls up, but not until the first one is out. Otherwise it
             // could grab a fifth ball while we still hold four, which is a foul.
@@ -509,6 +509,7 @@ public final class Robot {
         }
         intake.update(ask, balls.isFull());
 
+        transfer.setBattery(now.batteryVolts);
         if (feeding) transfer.setState(Transfer.State.FEED);
         else if (wantToFeed) transfer.setState(Transfer.State.OFF);         // waiting for the trigger
         else if (intakeAsk == Intake.Ask.OUT) transfer.setState(Transfer.State.OUT);
@@ -532,7 +533,7 @@ public final class Robot {
             all.add("Do part 3 of \"5 Position Check\". Until then, the position can be off by many inches after the robot turns.");
         }
         if (turret.isBroken()) all.add("The turret isn't moving, or its encoder stopped or started over. It's off, and the whole robot turns to aim.");
-        if (intake.isJammed()) all.add("INTAKE JAMMED. Let go of the bumper, then push the balls out with the left bumper.");
+        if (intake.isJammed()) all.add("INTAKE JAMMED. Push the balls out with the left bumper.");
         if (shooter.getWheel().isEncoderDead()) all.add("The shooter's encoder isn't moving. Using plain power, and shots aren't counted.");
         else if (shooter.getWheel().isUsingOtherEncoder()) {
             all.add("The encoder on " + Settings.Names.SHOOTER + " isn't counting, so we go by the one on " + Settings.Names.SHOOTER_HELPER + ". That works fine.");
@@ -576,6 +577,18 @@ public final class Robot {
     /** True on the one loop where a shot was noticed. */
     public boolean didShoot() {
         return shotNow;
+    }
+
+    /**
+     * We fed a ball and didn't feel it leave. Count it anyway, so it gets a line in the shot log. Only for "Shooter Study".
+     *
+     * @param when about when it left, on the same clock as now.time
+     */
+    public void addShotWeMissed(double when) {
+        balls.addShotWeMissed();
+        now.lastShotTime = when;
+        now.shotsCounted = balls.getShots();
+        now.ballsOnBoard = balls.getOnBoard();
     }
 
     /** True on the one loop where a shot should have tipped the hive. */
