@@ -19,7 +19,7 @@ import org.firstinspires.ftc.teamcode.robot.Robot;
  *   D-pad up/down   how many balls you're going to feed it
  *   A               run the intake. Feed it that many balls, one at a time, then press A again.
  *   Y               the number of balls was wrong, forget that round
- *   X               test the real thing: runs until it counts four, then it should stop and spit. X again cancels.
+ *   X               test the real thing: runs until it counts four, then it should stop. X again cancels.
  *   Left bumper     run backward (hold) to empty it
  *   B               stop
  *
