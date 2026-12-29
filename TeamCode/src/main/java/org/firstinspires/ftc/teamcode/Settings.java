@@ -1,0 +1,371 @@
+package org.firstinspires.ftc.teamcode;
+
+/**
+ * Every name, number and on/off switch for the robot is in this one file. (Except for Simple TeleOp and
+ * Simple Auto. They don't use this file, so if you change a name or a REVERSED line here, change it at
+ * the top of those two as well.)
+ *
+ * Start here when something is wrong:
+ *   - A motor isn't found?            Names
+ *   - A motor runs backwards?         Names, the REVERSED lines
+ *   - A smart feature is acting up?   Switches, set it to false
+ *   - The shot is long or short?      Gamepad 2 Y or A for now, then run "8 Shot Tuner"
+ *   - The shot goes left or right?    Gamepad 2 X or B for now, then Turret, TRIM_DEGREES
+ *   - A backup shot is off?           Spots
+ *
+ * In practice you can change most of these live at http://192.168.43.1:8080/live/tune. The robot
+ * forgets them when it's turned off, so type the good number in here too.
+ *
+ * Numbers marked GUESS have not been measured on this robot yet. If a test program measures one,
+ * its name is next to it. Those programs also save their answers on the robot (see
+ * Measured.java), but a number you change in this file always wins over a saved one. So the number you
+ * see here might not be the one the robot is using. "9 Measured Numbers" shows the saved ones.
+ */
+public final class Settings {
+
+    /** Smart features. Each one can be turned off here, or in TeleOp (hold BACK, use the D-pad). Auto uses these too. */
+    public static class Switches {
+        /**
+         * TRUE THE WHOLE TIME WE'RE AT AN EVENT, even in the pits. Turns off all live data, because
+         * rules R704 and E301 ban it there.
+         */
+        public static boolean COMPETITION = false;
+        /** Hold the shooter at an exact speed. Off: plain power, like last season. */
+        public static boolean SHOOTER_SPEED_CONTROL = true;
+        /** Turn the turret toward the hive. Off: the turret stays facing the front, and the whole robot turns to aim. */
+        public static boolean TURRET_AIM = true;
+        /** Use the aiming math in the aim folder. Off: use the simple DISTANCE_TABLE below. */
+        public static boolean SMART_AIM = true;
+        /** Let the robot drive itself to a good spot (A), hold still when bumped (X), and park. Off: you always drive in TeleOp.
+         * Autonomous still drives itself. If that's the trouble, pick its "Leave" plan or run Simple Auto. */
+        public static boolean AUTO_DRIVE = true;
+        /** Stop the intake when we have four balls. */
+        public static boolean STOP_AT_FOUR = true;
+        /** Run the intake backwards for a moment after the fourth ball, to push out a fifth. */
+        public static boolean SPIT_EXTRAS = true;
+        /** Keep the shooter spinning while we hold balls, so shots start sooner. Part speed with 1 to 3, full speed with 4. */
+        public static boolean KEEP_WARM = true;
+        /** Steer by the field instead of by the robot: pushing the stick away from you always drives away from you.
+         * Only works while the robot knows its position. */
+        public static boolean FIELD_STEERING = false;
+        /** Send live data to the laptop. COMPETITION turns this off no matter what it says here. */
+        public static boolean LIVE_VIEW = true;
+        /** Save every loop to a file on the robot, to look at later. Allowed in matches. Changing it counts from the next INIT. */
+        public static boolean SAVE_LOG_FILES = true;
+        /** Shake the gamepad: 1 short when four balls are in, 3 short after the shot that should tip the hive, 2 short
+         * when START sets the position, and 1 long when the position is lost or when Y turns the backup shots on. */
+        public static boolean RUMBLE = true;
+    }
+
+    /**
+     * What each thing is called in the Driver Station configuration. Leave a name blank ("") if the
+     * robot doesn't have it. Run "1 Motor Check" to see every name the robot really has.
+     */
+    public static class Names {
+        public static String LEFT_FRONT = "lfm";
+        public static String LEFT_BACK = "lbm";
+        public static String RIGHT_FRONT = "rfm";
+        public static String RIGHT_BACK = "rbm";
+        public static boolean LEFT_FRONT_REVERSED = true;
+        public static boolean LEFT_BACK_REVERSED = true;
+        public static boolean RIGHT_FRONT_REVERSED = false;
+        public static boolean RIGHT_BACK_REVERSED = false;
+
+        public static String INTAKE = "intake";
+        public static boolean INTAKE_REVERSED = false;
+        public static String TRANSFER = "transfer";
+        public static boolean TRANSFER_REVERSED = false;
+
+        /** The shooter motor with the encoder plugged in. */
+        public static String SHOOTER = "sr";
+        public static boolean SHOOTER_REVERSED = false;
+        /** A second motor turning the SAME wheel. Blank if there isn't one. */
+        public static String SHOOTER_HELPER = "sl";
+        public static boolean SHOOTER_HELPER_REVERSED = true;
+        /** A motor turning a SEPARATE back roller, with its own encoder. Blank if there isn't one. */
+        public static String BACK_ROLLER = "";
+        public static boolean BACK_ROLLER_REVERSED = false;
+
+        /** The turret turns with a motor or with a servo. Fill in one, leave the other blank. */
+        public static String TURRET_MOTOR = "turret";
+        public static boolean TURRET_MOTOR_REVERSED = false;
+        public static String TURRET_SERVO = "";
+        /** A servo that changes the launch angle. Blank if there isn't one. */
+        public static String HOOD_SERVO = "";
+
+        public static String PINPOINT = "pinpoint";
+    }
+
+    /** The four mecanum wheels. */
+    public static class Drive {
+        /** Top speeds at full power on 12 volts. GUESS. "6 Drive Check" measures them. */
+        public static double TOP_SPEED_FORWARD = 75;    // inches per second
+        public static double TOP_SPEED_SIDEWAYS = 60;   // inches per second
+        public static double TOP_SPEED_TURN = 6.5;      // radians per second
+        /** The least power that gets the robot moving at all. GUESS. "6 Drive Check" measures it. */
+        public static double START_POWER = 0.07;
+
+        /** Stick pushes smaller than this are ignored. */
+        public static double DEADZONE = 0.05;
+        /** Speed with the left trigger held, 0 to 1. Lower is slower. */
+        public static double SLOW = 0.35;
+        /** Pushing a stick past this takes control back from the robot. */
+        public static double TAKE_BACK = 0.35;
+
+        // --- When the robot drives itself ---
+        public static double AUTO_SPEED = 45;           // inches per second
+        public static double AUTO_TURN_SPEED = 4;       // radians per second
+        /** How hard it slows down on arrival. Lower it if the robot slides past the spot. */
+        public static double BRAKING = 60;              // inches per second, per second
+        public static double TURN_BRAKING = 12;         // radians per second, per second
+        /** How hard it corrects: each inch off adds this many inches per second. */
+        public static double PULL = 5;
+        public static double TURN_PULL = 6;
+        /** Close enough to call it "there". */
+        public static double THERE_INCHES = 1.5;
+        public static double THERE_DEGREES = 3;
+    }
+
+    /** The goBILDA Pinpoint and its two pods, which work out where the robot is. */
+    public static class Position {
+        /**
+         * False until somebody has done parts 1 and 2 of "5 Position Check". Until then the robot doesn't use the position,
+         * because with a pod wired backward it would think it's going the wrong way and drive into a wall at full speed.
+         */
+        public static boolean CHECKED = false;
+        /** Where the pods sit, measured from the middle of the robot. GUESS. "5 Position Check" measures them. */
+        public static double FORWARD_POD_LEFT_MM = 0;   // how far LEFT of the middle is the forward pod
+        public static double SIDEWAYS_POD_FORWARD_MM = 0; // how far FORWARD of the middle is the sideways pod
+        /** Flip one if x or y goes down when it should go up. */
+        public static boolean FORWARD_POD_REVERSED = false;
+        public static boolean SIDEWAYS_POD_REVERSED = false;
+        /** True for the 4-bar pods, false for the swingarm pods. */
+        public static boolean FOUR_BAR_PODS = true;
+        /** Fine tuning for turning. 10 real turns should read 3600 degrees. 0 keeps the factory number. */
+        public static double YAW_SCALE = 0;
+        /** Read the Pinpoint every other loop, which makes the loop about 3 ms faster. */
+        public static boolean READ_EVERY_OTHER_LOOP = true;
+        /**
+         * Where the robot sits when a driver holds START to reset the position: in the corner by our garden, back
+         * flat on the garden's wall. For red; blue is turned around.
+         */
+        public static double RESET_X = -61.5;
+        public static double RESET_Y = -61.5;
+        public static double RESET_DEGREES = 90;
+    }
+
+    /** The front intake. */
+    public static class Intake {
+        public static double IN_POWER = 1.0;
+        public static double OUT_POWER = -0.7;
+        /** After the fourth ball: how long and how hard to push extras back out. */
+        public static double SPIT_SECONDS = 0.35;
+        public static double SPIT_POWER = -0.5;
+    }
+
+    /** Moves balls from the intake up into the shooter. */
+    public static class Transfer {
+        /** Power while shooting. */
+        public static double FEED_POWER = 1.0;
+        /** Power while picking up. Set above 0 only if balls need help moving up without reaching the wheel. */
+        public static double PICKUP_POWER = 0.0;
+        public static double OUT_POWER = -0.5;
+        /** How long to keep feeding with no shot noticed before we decide the robot is empty. It waits twice this long if we
+         * should have some and haven't felt one go yet. */
+        public static double EMPTY_SECONDS = 0.9;
+        /** The same, when the shooter's encoder is dead and we can't notice shots at all. Long enough for four balls. */
+        public static double EMPTY_SECONDS_BLIND = 2.5;
+        /** While shooting, the intake waits this long before it helps. With four on board it waits for the first shot instead,
+         * so we never hold five (rule G407). */
+        public static double INTAKE_WAIT_SECONDS = 0.35;
+    }
+
+    /** The flywheel. */
+    public static class Shooter {
+        /** Encoder ticks for one turn of the WHEEL. 28 for a bare goBILDA motor turning the wheel 1 to 1. */
+        public static double TICKS_PER_TURN = 28;
+        /** Never ask for more than this. */
+        public static double MAX_RPM = 5400;
+
+        // --- "2 Shooter Tuner" finds these five and prints them ---
+        /** Volts just to beat friction. GUESS. */
+        public static double KS = 0.4;
+        /** Volts for each RPM. GUESS. */
+        public static double KV = 0.0020;
+        /** Volts to speed up by 1 RPM every second. GUESS. */
+        public static double KA = 0.0018;
+        /** Extra volts for each RPM we are off. */
+        public static double KP = 0.03;
+        /** How much speed the wheel loses by itself, in RPM per second. 0 means nobody measured it, so it uses KS / KA. */
+        public static double COAST = 0;
+        /** About how long it takes to learn away a small steady error, in seconds. */
+        public static double TRIM_SECONDS = 2.0;
+        /** Smoothing of the speed reading, in seconds. */
+        public static double SMOOTH = 0.030;
+
+        /** Ready to shoot when the speed is this close to the target. */
+        public static double READY_RPM = 60;
+        /** Part speed used by KEEP_WARM. */
+        public static double WARM_FRACTION = 0.7;
+        /** Shoot this much harder (0.01 is 1% faster) when every shot is short. Gamepad 2: Y adds 1%, A takes 1% off. */
+        public static double SPEED_TRIM = 0;
+        /** The back roller's speed compared with the main wheel. */
+        public static double BACK_ROLLER_RATIO = 1.0;
+
+        /**
+         * How fast to spin at each distance, for the SIMPLE aim. The robot only uses this when SMART_AIM or
+         * SHOOTER_SPEED_CONTROL is off, or when the shooter's encoder is dead.
+         * Distance is from the turret to the middle of the hive opening, along the floor. GUESS, from the math in
+         * the aim folder. "8 Shot Tuner" fills it in from real shots. Closer than about 44 inches it has to go faster again, to get up high enough.
+         * Each line: {inches, wheel RPM, hood position 0 to 1}
+         */
+        public static double[][] DISTANCE_TABLE = {
+                {38, 2690, 0.5},
+                {44, 2550, 0.5},
+                {50, 2525, 0.5},
+                {56, 2550, 0.5},
+                {62, 2600, 0.5},
+                {68, 2655, 0.5},
+                {74, 2720, 0.5},
+                {80, 2790, 0.5},
+                {92, 2940, 0.5},
+        };
+    }
+
+    /** Turns the shooter. 0 degrees is the robot's front, and left is positive. */
+    public static class Turret {
+        /**
+         * False until somebody has run "7 Turret Check". Until then the turret motor stays off, because
+         * with wrong numbers it could turn too far and rip a wire. The whole robot turns to aim instead.
+         */
+        public static boolean CHECKED = false;
+        /** Encoder ticks for one full turn of the TURRET (motor ticks times the gearing). GUESS. "7 Turret Check" measures
+         * this, both limits, KP, KD, KV and KS. */
+        public static double TICKS_PER_TURN = 2150;
+        /** How far it can turn each way before something hits or a wire pulls. GUESS. Start small! */
+        public static double MIN_DEGREES = -90;
+        public static double MAX_DEGREES = 90;
+        /** Power for each degree off, and power to calm it down when it's moving fast. */
+        public static double KP = 0.03;
+        public static double KD = 0.0012;
+        /** Power for each degree per second of turning. Lets it stay on target while the robot turns. */
+        public static double KV = 0.0028;
+        /** The least power that moves it. */
+        public static double KS = 0.05;
+        public static double MAX_POWER = 0.8;
+        /** Close enough to shoot. */
+        public static double READY_DEGREES = 2.0;
+        /** Aim this many degrees farther left when every shot goes right. Gamepad 2: X is left, B is right. */
+        public static double TRIM_DEGREES = 0;
+        /** Where the middle of the turret is on the robot, in inches from the middle of the robot. */
+        public static double FORWARD_INCHES = 0;
+        public static double LEFT_INCHES = 0;
+        /** Only for a turret on a servo: the servo position at 0 degrees, and how much it changes in one degree. */
+        public static double SERVO_MIDDLE = 0.5;
+        public static double SERVO_PER_DEGREE = 1.0 / 270;
+    }
+
+    /** Counting balls by feeling the wheels slow down. "3 Count Shots" and "4 Count Intake" find these. */
+    public static class Counting {
+        public static int FULL = 4;
+        /** The smallest bite one ball takes out of the wheel's speed. A bit too low is fine, too high misses balls. GUESS.
+         * "3 Count Shots" measures it. */
+        public static double RPM_PER_BALL = 55;
+        /** Count a ball when this much of a bite is missing. Lower catches more, higher ignores more noise. */
+        public static double BITE_TO_COUNT = 0.60;
+        /** Forgives small leftover errors this slowly. See ShotCounter.java. */
+        public static double FORGIVE_SECONDS = 0.30;
+
+        /** A ball in the intake is when the intake slows by this fraction of its running speed. */
+        public static double INTAKE_DROP = 0.15;
+        public static double INTAKE_RISE = 0.07;
+        /** If the intake has no encoder wire we use its current instead. Amps above normal. */
+        public static double INTAKE_AMPS_DROP = 1.2;
+        public static double INTAKE_AMPS_RISE = 0.6;
+        /** Ignore this long after the intake starts, while it speeds up. */
+        public static double INTAKE_START_SECONDS = 0.35;
+        /** If starting up takes this many times longer than usual, a ball was already in the intake. 0 turns this off. */
+        public static double SLOW_START = 1.33;
+    }
+
+    /** Facts about the BIOBUZZ field. For red. The code turns them around for blue. */
+    public static class Field {
+        /** The middle of our hive, and the middle of its raised opening. (The smart aim has its own copy, in aim/Hive.java.) */
+        public static double HIVE_X = -12.75;
+        public static double OPENING_Y = 16.5;
+        /** How many yellow balls tip an empty cell, and how much a red or blue ball counts for. */
+        public static double BALLS_TO_TIP = 8;
+        public static double NECTAR_WORTH = 1.65;
+        /** Stop feeding this long after the ball that should tip the hive. */
+        public static double TIP_PAUSE_SECONDS = 1.0;
+
+        /** The robot shoots best from this far back, straight out from the opening. GUESS. */
+        public static double SHOOT_MIN_INCHES = 44;
+        public static double SHOOT_MAX_INCHES = 75;
+        /** And no more than this many degrees off to the side. */
+        public static double SHOOT_MAX_SIDE_DEGREES = 35;
+        /** Where we park: partly in our own loading zone, not touching the wall. */
+        public static double PARK_X = -56;
+        public static double PARK_Y = 35;
+        public static double PARK_DEGREES = 90;
+    }
+
+    /** Autonomous. Every spot is written for red. The code turns them around for blue. */
+    public static class Auto {
+        /** Start spots. Touching the wall, with the front (the intake) facing the hive. {x, y, degrees} */
+        public static double[] START_FIRST = {-13, -61.4, 90};      // straight out from the end that starts up
+        public static double[] START_SECOND = {-10.5, 61.4, -90};   // the other side, for after the first tip
+        /** When we shoot SECOND, wait this many seconds for our partner to tip the hive. Change it with the D-pad in INIT. */
+        public static int WAIT_FOR_PARTNER = 8;
+        /** Speed while picking up balls, in inches per second. */
+        public static double PICKUP_SPEED = 20;
+        /** The four balls in our garden are in a line along the wall. Drive from the first x to the second x. */
+        public static double GARDEN_Y = -61.0;
+        public static double GARDEN_FROM_X = -38;
+        public static double GARDEN_TO_X = -59;
+        /** Lane between the hive and our wall, to get from one side of the hive to the other. */
+        public static double LANE_X = -47;
+        /** Where to shoot the second load from, on the far side. */
+        public static double[] SECOND_SHOT = {-36, 49, -90};
+        /**
+         * The longest plan goes back for the balls that fell out when the hive tipped. It drives through these spots with the
+         * intake on, and stops as soon as it has four. Watch where they really land, then move these. {x, y, degrees}
+         */
+        public static double[][] SWEEP = {{-44, -56, 0}, {-17, -56, 0}, {-17, -41, 180}, {-42, -41, 180}};
+        /** If we didn't feel all the balls go, keep feeding until this long after we started shooting. */
+        public static double KEEP_SHOOTING_SECONDS = 4.5;
+        /** With this many seconds gone, drop everything and go park. */
+        public static double PARK_BY = 23.5;
+        /** Everything stops here, a little before the real end at 30, so nothing is still moving. */
+        public static double STOP_BY = 29.5;
+        /** If the position fails, LEAVE is just driving forward this long at this power. */
+        public static double BLIND_LEAVE_SECONDS = 0.7;
+        public static double BLIND_LEAVE_POWER = 0.35;
+    }
+
+    /**
+     * The three backup shots, for when the position fails. Press Y, then A, B or X.
+     *
+     * They're spots you can find by feel, because the robot is pushed against a wall. Back bumper
+     * flat on the audience wall or the wall across from it, whichever one the raised opening faces,
+     * and front pointing at the middle of the field. With no turret, turn the ROBOT toward the hive for X and B.
+     *
+     * Each line: {wheel RPM, turret degrees, hood position}. GUESS. "8 Shot Tuner" sets them from real shots.
+     */
+    public static class Spots {
+        /** A (bottom button): right in front of our hive, looking straight at it. */
+        public static double[] STRAIGHT = {2540, 0, 0.5};
+        /** X (left button): pushed into the corner with the hive on the robot's LEFT. */
+        public static double[] HIVE_ON_LEFT = {2640, 47, 0.5};
+        /** B (right button): pushed into the corner with the hive on the robot's RIGHT. */
+        public static double[] HIVE_ON_RIGHT = {2640, -47, 0.5};
+    }
+
+    /** Live data is only allowed when we're not at a match. */
+    public static boolean isLiveViewAllowed() {
+        return Switches.LIVE_VIEW && !Switches.COMPETITION;
+    }
+
+    private Settings() {
+    }
+}

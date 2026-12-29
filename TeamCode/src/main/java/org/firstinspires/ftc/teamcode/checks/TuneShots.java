@@ -1,0 +1,310 @@
+package org.firstinspires.ftc.teamcode.checks;
+
+import com.qualcomm.robotcore.eventloop.opmode.OpMode;
+import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
+import com.qualcomm.robotcore.util.ElapsedTime;
+
+import org.firstinspires.ftc.teamcode.Settings;
+import org.firstinspires.ftc.teamcode.aim.AimSettings;
+import org.firstinspires.ftc.teamcode.aim.Hive;
+import org.firstinspires.ftc.teamcode.aim.ShotTable;
+import org.firstinspires.ftc.teamcode.aim.ShotTuner;
+import org.firstinspires.ftc.teamcode.robot.Measured;
+import org.firstinspires.ftc.teamcode.robot.Robot;
+import org.firstinspires.ftc.teamcode.shared.Alliance;
+import org.firstinspires.ftc.teamcode.shared.HiveSide;
+
+/**
+ * Learns how our shooter really throws, from 12 balls. You watch each ball and say what it did.
+ * It fixes the smart aim, the distance table and the three backup shots, all at once.
+ *
+ * Run "2 Shooter Tuner", "3 Count Shots" and "7 Turret Check" first. Safety glasses on.
+ *
+ *   1. Push the robot's back flat against the wall, straight out from the raised opening.
+ *   2. A shoots one ball. (B stops everything.)
+ *   3. Say what it did:   D-pad right = IN    D-pad up = LONG    D-pad down = SHORT
+ *                         D-pad left = don't count that one
+ *        LONG means it hit the top edge or the back, or went over. SHORT means it hit the front edge
+ *        or fell in front. If it missed to the left or right, don't count it.
+ *   4. After 6 balls, slide the robot along the wall into the corner and press Y. Shoot 6 more.
+ *      The turret turns toward the hive by itself. (Left bumper says which side the hive is on.)
+ *   5. START saves it. It won't save until both places are done, because one place can't tell a
+ *      fast low shot from a slow high one.
+ *
+ * No field? Y also has "PRACTICE STAND". Face the opening straight on, and set the distance with the triggers.
+ * Do 6 balls at about 42 inches and 6 at about 60.
+ *
+ * Don't worry when it misses on purpose. A shot that's sure to go in teaches it nothing.
+ * If shots land to one side, that's not speed. X aims 1 degree farther left, right bumper 1 degree right.
+ */
+@TeleOp(name = "8 Shot Tuner", group = "2 Tests")
+public class TuneShots extends OpMode {
+    enum Step { SET_UP, SPIN_UP, SHOOT, ASK }
+
+    enum Place { WALL, CORNER, STAND }
+
+    private static final int BALLS_EACH = 6;
+    /** It aims better after every ball, so by the end a few must have gone in. */
+    private static final int FEWEST_IN = 3;
+
+    private Robot robot;
+    private ShotTuner tuner;
+    private Step step = Step.SET_UP;
+    private final ElapsedTime inStep = new ElapsedTime();
+    private final ElapsedTime sinceNotReady = new ElapsedTime();
+    private Place place = Place.WALL;
+    private boolean hiveOnRight = true;     // in the corner
+    private double standDistance = 42;      // from the turret to the opening, only for STAND
+    private int near;                       // how many balls from the close place, and from the far one
+    private int far;
+    private double askedRpm;
+    private double shotRpm;                 // how fast the wheel was going just before the ball
+    private int in;
+    private String result = "";
+
+    @Override
+    public void init() {
+        robot = new Robot(hardwareMap, "Shot Tuner");
+        tuner = new ShotTuner();
+        telemetry.setMsTransmissionInterval(100);
+    }
+
+    @Override
+    public void init_loop() {
+        telemetry.addLine("Safety glasses on. Back flat on the wall, straight out from the raised opening.\n"
+                + "THE TURRET MOVES when you press PLAY.");
+        robot.initTask(gamepad1, telemetry);
+    }
+
+    @Override
+    public void start() {
+        Robot.forgetPresses(gamepad1);
+    }
+
+    @Override
+    public void loop() {
+        robot.look();
+        boolean up = gamepad1.dpadUpWasPressed();
+        boolean down = gamepad1.dpadDownWasPressed();
+        boolean left = gamepad1.dpadLeftWasPressed();
+        boolean right = gamepad1.dpadRightWasPressed();
+        boolean a = gamepad1.aWasPressed() && !gamepad1.start;     // START + A is for connecting a gamepad
+        if (gamepad1.xWasPressed()) Measured.set("Turret.TRIM_DEGREES", Settings.Turret.TRIM_DEGREES + 1);
+        if (gamepad1.rightBumperWasPressed()) Measured.set("Turret.TRIM_DEGREES", Settings.Turret.TRIM_DEGREES - 1);
+        if (gamepad1.bWasPressed()) goTo(Step.SET_UP);
+
+        robot.setFeedAnyway(step == Step.SHOOT);
+        robot.turret.setTarget(turretAngle() + Math.toRadians(Settings.Turret.TRIM_DEGREES), 0);
+
+        switch (step) {
+            case SET_UP:
+                robot.spin(0);
+                if (gamepad1.yWasPressed()) place = Place.values()[(place.ordinal() + 1) % Place.values().length];
+                if (gamepad1.leftBumperWasPressed()) hiveOnRight = !hiveOnRight;
+                standDistance += (gamepad1.right_trigger - gamepad1.left_trigger) * 12 * robot.getDt();
+                standDistance = Math.max(35, Math.min(90, standDistance));
+                if (gamepad1.startWasPressed()) saveIfDone();
+                if (a && place == Place.CORNER && !robot.turret.canTurn()) {
+                    result = "The corner needs the turret. Run 7 Turret Check first, or press Y for the practice stand.";
+                } else if (a) {
+                    double[] spot = spot();
+                    askedRpm = tuner.nextRpm(spot[0], spot[1]);
+                    goTo(Step.SPIN_UP);
+                }
+                break;
+
+            case SPIN_UP:
+                robot.spin(askedRpm);
+                if (!robot.now.wheelReady) sinceNotReady.reset();
+                if (!robot.turret.isMissing() && !robot.now.turretReady) sinceNotReady.reset();
+                if (sinceNotReady.seconds() > 0.5 && robot.shooter.getWheel().isEncoderDead()) {
+                    result = "The shooter's encoder isn't moving, so I can't tell how fast the wheel is. Fix its wire first.";
+                    goTo(Step.SET_UP);
+                } else if (sinceNotReady.seconds() > 0.5) {
+                    shotRpm = robot.now.wheelRpm;
+                    goTo(Step.SHOOT);
+                } else if (inStep.seconds() > 6) {
+                    result = robot.now.wheelReady ? "The turret never got there. Run 7 Turret Check."
+                            : "The wheel never got up to speed. Run 2 Shooter Tuner.";
+                    goTo(Step.SET_UP);
+                }
+                break;
+
+            case SHOOT:
+                if (robot.didShoot()) goTo(Step.ASK);
+                else if (inStep.seconds() > 2) {
+                    result = "I didn't notice a ball leave. Load more, or run 3 Count Shots. If one did leave, answer anyway.";
+                    goTo(Step.ASK);
+                }
+                break;
+
+            case ASK:
+                robot.spin(0);          // somebody is about to reach in and load the next ball
+                if (right) answer(ShotTuner.Saw.IN);
+                else if (up) answer(ShotTuner.Saw.LONG);
+                else if (down) answer(ShotTuner.Saw.SHORT);
+                else if (left) goTo(Step.SET_UP);
+                break;
+        }
+        robot.act();
+        show();
+    }
+
+    private void answer(ShotTuner.Saw saw) {
+        double[] spot = spot();
+        tuner.add(spot[0], spot[1], shotRpm, saw);
+        if (spot[0] < 48) near++;
+        else far++;
+        if (saw == ShotTuner.Saw.IN) in++;
+        result = String.format(java.util.Locale.US, "%d balls, %d in. Sure of %.0f%% from here.",
+                tuner.shots(), in, 100 * tuner.sureness(spot[0], spot[1]));
+        // Only while we're still at the close place. In the corner, one more Y would switch to the practice stand.
+        if (near >= BALLS_EACH && far < BALLS_EACH && spot[0] < 48) {
+            result += place == Place.STAND ? "\nEnough from here. Move it back to about 60 inches, and hold the right trigger until it says 60."
+                    : "\nEnough from here. Now the farther place (Y).";
+        }
+        if (near >= BALLS_EACH && far >= BALLS_EACH) result += "\nDone! Press START on the gamepad to save.";
+        goTo(Step.SET_UP);
+    }
+
+    // ------------------------------------------------------------------ where we're shooting from
+
+    /**
+     * {inches from where the ball leaves to the opening, how far to the side we are in radians}.
+     * On the wall and in the corner we know it from the field's size, so nobody has to measure.
+     */
+    private double[] spot() {
+        if (place == Place.STAND) return new double[]{straightOut(standDistance), 0};
+        return spotFor(place, hiveOnRight);
+    }
+
+    private static double[] spotFor(Place place, boolean hiveOnRight) {
+        double[] turret = turretOnField(place, hiveOnRight);
+        return ShotTuner.spot(turret[0], turret[1], new Hive(Alliance.RED, HiveSide.AUDIENCE));
+    }
+
+    /** How far the turret has to turn, in radians, + left. */
+    private double turretAngle() {
+        return place == Place.STAND ? 0 : turretAngleFor(place, hiveOnRight);
+    }
+
+    private static double turretAngleFor(Place place, boolean hiveOnRight) {
+        double[] turret = turretOnField(place, hiveOnRight);
+        Hive hive = new Hive(Alliance.RED, HiveSide.AUDIENCE);
+        double toHive = Math.atan2(hive.yAt(AimSettings.aimUp) - turret[1], hive.x - turret[0]);
+        double angle = toHive - Math.PI / 2;        // the robot faces away from the wall
+        return hiveOnRight ? angle : -angle;
+    }
+
+    /** The middle of the turret, for the red robot with its back on the audience wall. The other corner is a mirror image. */
+    private static double[] turretOnField(Place place, boolean hiveOnRight) {
+        double left = hiveOnRight ? Settings.Turret.LEFT_INCHES : -Settings.Turret.LEFT_INCHES;
+        double x = place == Place.WALL ? Settings.Field.HIVE_X : Settings.Position.RESET_X;
+        return new double[]{x - left, Settings.Position.RESET_Y + Settings.Turret.FORWARD_INCHES};
+    }
+
+    /** From inches between the turret and the middle of the opening, to the inches the tuner wants. */
+    private static double straightOut(double turretDistance) {
+        Hive hive = new Hive(Alliance.RED, HiveSide.REAR);
+        return Settings.Field.OPENING_Y + turretDistance - AimSettings.exitForward - hive.yAt(AimSettings.aimUp);
+    }
+
+    // ------------------------------------------------------------------ saving
+
+    private void saveIfDone() {
+        if (near < BALLS_EACH || far < BALLS_EACH) {
+            result = "Not yet. Close: " + near + " of " + BALLS_EACH + ". Far: " + far + " of " + BALLS_EACH + ".";
+            return;
+        }
+        if (in < FEWEST_IN) {
+            result = "NOT SAVED. Only " + in + " of " + tuner.shots() + " went in, so something's off. Were LONG and SHORT mixed up? "
+                    + "Shoot a few more, or press STOP and start over.";
+            return;
+        }
+        save();
+    }
+
+    /** Everything that depends on how the shooter throws gets worked out again. */
+    private void save() {
+        double[] learned = tuner.answer();
+        if (learned[1] < 0.7 || learned[1] > 1.5) {
+            result = "That can't be right. It would mean the ball leaves at " + Math.round(Math.toDegrees(learned[1]))
+                    + " degrees. A few answers were probably mixed up, so press STOP and start over. Nothing was saved.";
+            return;
+        }
+        // It learned the real speed, so take off whatever the second driver added while the aim was wrong.
+        Measured.put("Shooter.SPEED_TRIM", 0);
+        Measured.put("Aim.ballSpeedPerRpm", learned[0]);
+        Measured.put("Aim.launchAngle", learned[1]);
+        robot.rebuildAim();
+
+        ShotTable table = ShotTable.fromPhysics();
+        if (table.rows().size() < 2) {
+            result = "These numbers can't reach the hive. Something's wrong. Nothing was saved. Turn the robot off and on, and start over.";
+            return;
+        }
+        for (int i = 0; i < Settings.Shooter.DISTANCE_TABLE.length; i++) {
+            double rpm = table.at(straightOut(Settings.Shooter.DISTANCE_TABLE[i][0])).rpm;
+            Measured.put("Shooter.DISTANCE_TABLE[" + i + "][1]", Math.rint(rpm));
+        }
+        saveSpot("STRAIGHT", Place.WALL, true);
+        saveSpot("HIVE_ON_LEFT", Place.CORNER, false);
+        saveSpot("HIVE_ON_RIGHT", Place.CORNER, true);
+        Measured.save();
+        result = String.format(java.util.Locale.US, "SAVED after %d balls. ballSpeedPerRpm = %.4f, launchAngle = %.1f degrees.\n"
+                        + "Backup shots: straight %.0f RPM, corners %.0f RPM.", tuner.shots(), AimSettings.ballSpeedPerRpm,
+                Math.toDegrees(AimSettings.launchAngle), Settings.Spots.STRAIGHT[0], Settings.Spots.HIVE_ON_LEFT[0]);
+    }
+
+    /** One of the three backup shots: the wheel speed most likely to go in, and the turret angle. */
+    private void saveSpot(String name, Place where, boolean onRight) {
+        double[] spot = spotFor(where, onRight);
+        Measured.put("Spots." + name + "[0]", Math.rint(tuner.bestRpm(spot[0], spot[1])));
+        Measured.put("Spots." + name + "[1]", Math.rint(10 * Math.toDegrees(turretAngleFor(where, onRight))) / 10);
+    }
+
+    private void goTo(Step next) {
+        step = next;
+        inStep.reset();
+        sinceNotReady.reset();
+    }
+
+    private void show() {
+        switch (step) {
+            case SET_UP:
+                telemetry.addLine("A = shoot one ball.   Y = next place.   START = save.");
+                telemetry.addLine(whereToStand());
+                telemetry.addData("Balls", "close %d of %d, far %d of %d", near, BALLS_EACH, far, BALLS_EACH);
+                break;
+            case ASK:
+                telemetry.addLine("WHAT DID IT DO?\nD-pad right = IN\nD-pad up = LONG (hit the top edge or the back, or went over)\n"
+                        + "D-pad down = SHORT (hit the front edge, or fell in front)\nD-pad left = don't count it (missed left or right)\n"
+                        + "If two came out, say what the FIRST one did, and load one at a time.\nWAIT FOR THE WHEEL TO STOP before you load.");
+                break;
+            default:
+                telemetry.addLine(step + "   B = stop");
+        }
+        if (!result.isEmpty()) telemetry.addLine(result);
+        telemetry.addData("Wheel", "%.0f of %.0f RPM", robot.now.wheelRpm, robot.now.wheelTargetRpm);
+        telemetry.addData("Turret trim", "%.0f degrees left (X = left, right bumper = right)", Settings.Turret.TRIM_DEGREES);
+        robot.showWarnings(telemetry);
+    }
+
+    private String whereToStand() {
+        switch (place) {
+            case WALL:
+                return "WALL: back flat on the wall, straight out from the raised opening.";
+            case CORNER:
+                return "CORNER: back flat on the same wall, side against our side wall. The hive is on the robot's "
+                        + (hiveOnRight ? "RIGHT" : "LEFT") + " (left bumper changes it).";
+            default:
+                return String.format(java.util.Locale.US, "PRACTICE STAND: face the opening. Middle of the turret to the middle "
+                        + "of the opening: %.0f inches along the floor (triggers change it).", standDistance);
+        }
+    }
+
+    @Override
+    public void stop() {
+        if (robot != null) robot.stop();
+    }
+}

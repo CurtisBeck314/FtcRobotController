@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Robot settings</title>
+<link rel="icon" href="data:,">
+<!--
+  The settings page. The robot shows it at http://192.168.43.1:8080/live/tune and the laptop
+  tool shows the same file at http://localhost:8090/live/tune
+  It lists every number and switch in Settings.java by itself, so there is nothing to add here
+  when you add a new setting. It uses two addresses: /live/settings lists them, /live/set changes one.
+-->
+<style>
+  :root { color-scheme: light dark; --page: #f3f3f3; --card: #fff; --ink: #191919; --soft: #5c5c5c;
+          --edge: #c2c2c2; --line: #257de0; --good: #0a7d1c; --warn: #fbb315; --bad: #c92f30; }
+  @media (prefers-color-scheme: dark) {
+    :root { --page: #0b0b0b; --card: #191919; --ink: #efefef; --soft: #a8a8a8; --edge: #474747;
+            --line: #338ced; --good: #3ecf57; --bad: #ff7a7a; } }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--page); color: var(--ink);
+         font: 17px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  #top { position: sticky; top: 0; z-index: 2; }
+  header { background: var(--card); padding: 10px 16px;
+           border-bottom: 1px solid var(--edge); display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; }
+  h1 { font-size: 24px; margin: 0; }
+  h2 { font-size: 19px; margin: 0; }
+  .warning { display: block; padding: 8px 16px; font-size: 20px; font-weight: 600; background: var(--warn); color: #191919; }
+  .warning.serious { background: #c92f30; color: #fff; }
+  #stop { background: #c92f30; color: #fff; border: 0; font-size: 28px; min-width: 170px; } /* same red as the live page */
+  .old { opacity: 0.5; } /* the robot isn't answering, so these may be out of date */
+  input, button, .button { font: inherit; color: inherit; background: var(--card); border-radius: 8px;
+                           border: 1px solid var(--edge); padding: 6px 10px; }
+  button, .button { cursor: pointer; font-weight: 700; text-decoration: none; }
+  .button { padding: 6px 16px; margin-left: auto; }
+  input:focus-visible, button:focus-visible, .button:focus-visible, summary:focus-visible { outline: 3px solid var(--line); outline-offset: 1px; }
+  #find { flex: 1; min-width: 180px; max-width: 420px; }
+  #said { min-height: 1.35em; flex-basis: 100%; font-weight: 600; }
+  #said.good { color: var(--good); } #said.bad { color: var(--bad); }
+  main { padding: 12px 16px 60px; max-width: 980px; margin: 0 auto; }
+  main, #groups { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+  .box { background: var(--card); border-radius: 10px; padding: 10px 14px; }
+  .soft { color: var(--soft); font-size: 15px; }
+  summary { cursor: pointer; }
+  summary h2 { display: inline; }
+  .one { display: grid; grid-template-columns: minmax(0, 1fr) 190px 190px; gap: 4px 12px; align-items: center;
+         padding: 5px 0; border-top: 1px solid var(--page); }
+  .one label { overflow-wrap: anywhere; }
+  .one input, .one .flip { width: 100%; }
+  .one.changed label { font-weight: 700; }
+  .one.changed input, .one.changed .flip { border-color: var(--warn); border-width: 3px; }
+  pre { margin: 8px 0 0; padding: 10px; background: var(--page); border-radius: 8px; overflow: auto; font-size: 15px; }
+  @media (max-width: 640px) { /* phones */
+    #find { order: 1; min-width: 120px; max-width: none; }
+    #stop { order: 1; min-width: 150px; }
+    #said { order: 2; }
+    .one { grid-template-columns: minmax(0, 1fr) 130px; }
+    .one .back { grid-column: 2; }
+  }
+</style>
+</head>
+<body>
+<div id="top">
+<header>
+  <h1>Robot settings</h1>
+  <input id="find" type="search" placeholder="Find a setting, like KP or turret" aria-label="Find a setting">
+  <a class="button" href="/live">Live charts</a>
+  <button id="stop">STOP</button>
+  <div id="said" role="status">Tap a number, type a new one and press Enter.</div>
+</header>
+  <div id="stopFailed" class="warning serious" role="alert" hidden>STOP may not have worked. Press STOP on the Driver Station.</div>
+  <a id="asking" class="warning" href="/live" hidden>Claude is asking for something. Click here to see it on Live charts.</a>
+</div>
+<div id="lost" class="warning" role="alert" hidden></div>
+<main>
+  <section class="box" id="changedBox" hidden>
+    <h2>Changed since the robot turned on</h2>
+    <p class="soft">The robot forgets these when you switch it off or put new code on it. To keep one, change it in the code too.</p>
+    <pre id="changed"></pre>
+  </section>
+  <div id="groups"></div>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+// The laptop tool swaps in its own secret here when it hands out the page. The robot doesn't.
+const TOOL_KEY = "__TOOL_KEY__";
+const fromLaptop = !TOOL_KEY.startsWith("__");
+let settings = [];
+const boxes = new Map(); // "Shooter.KP" -> the row on the page
+
+function say(words, good) {
+  $("said").textContent = words;
+  $("said").className = good ? "good" : "bad";
+}
+
+/** Asks one address and gives back the words. Gives up after 3 seconds, because bad Wi-Fi can leave a question hanging. */
+async function askWords(address, options) {
+  const giveUp = new AbortController();
+  const timer = setTimeout(() => giveUp.abort(), 3000);
+  let answer, words;
+  try {
+    answer = await fetch(address, {cache: "no-store", signal: giveUp.signal, ...options});
+    words = await answer.text();
+  } catch (e) {
+    throw new Error("Can't reach the robot. Still trying. Is it on, and are you on its Wi-Fi or cable?");
+  } finally {
+    clearTimeout(timer);
+  }
+  // This is how a robot says "I don't have that page"
+  if (answer.status === 404 || words.startsWith("Mime type unknown")) {
+    throw new Error("The robot has no live pages. That's normal before our new code is on it, or when COMPETITION is on.");
+  }
+  if (!answer.ok) throw new Error(words);
+  return words;
+}
+const ask = async (address, options) => JSON.parse(await askWords(address, options));
+
+/** Asks for a stop, then checks that nothing is on any more. The laptop tool does both by itself. */
+async function stopRobot() {
+  if (fromLaptop) return askWords("/tool/stop", {method: "POST", headers: {"X-Tool-Key": TOOL_KEY}});
+  await askWords("/live/stop", {method: "POST", headers: {"X-Live": "yes"}});
+  for (let look = 0; look < 10; look++) {
+    if ((await ask("/live/now")).active === "") return;
+    await new Promise(done => setTimeout(done, 200));
+  }
+  throw new Error("Something is still on.");
+}
+
+$("stop").onclick = async () => {
+  $("stop").textContent = "Stopping";
+  try {
+    await stopRobot();
+    $("stopFailed").hidden = true;
+    $("stop").textContent = "Stopped";
+    setTimeout(() => { $("stop").textContent = "STOP"; }, 1000);
+  } catch (e) {
+    $("stopFailed").hidden = false; // stays up until a STOP works
+    $("stop").textContent = "STOP";
+  }
+};
+
+const fullName = s => s.group + "." + s.name;
+
+async function load() {
+  try {
+    settings = (await ask("/live/settings")).settings;
+    draw();
+    $("lost").hidden = true;
+    const stopFailed = !$("stopFailed").hidden;
+    if (stopFailed && (await ask("/live/now")).active === "") $("stopFailed").hidden = true; // nothing is on, so it did stop
+  } catch (e) {
+    $("lost").textContent = e.message;
+    $("lost").hidden = false;
+  }
+  document.querySelector("main").classList.toggle("old", !$("lost").hidden);
+}
+
+/** Runs forever, so two people with the page open see the same numbers. */
+async function keepLoading() {
+  while (true) {
+    await load();
+    if (fromLaptop) await lookForRequests();
+    await new Promise(done => setTimeout(done, 2000));
+  }
+}
+
+/** The button to hold is only on the live page. This just says that there is something to look at. */
+async function lookForRequests() {
+  try {
+    $("asking").hidden = (await ask("/tool/status")).requests.length === 0;
+  } catch (e) {
+    $("asking").hidden = true;
+  }
+}
+
+// One tap on these could do harm, so they ask first.
+const OFF = "This turns off the live pages, even this one, until the robot is switched off and on. Do it?";
+const QUESTIONS = {
+  "Switches.COMPETITION = true": OFF,
+  "Switches.LIVE_VIEW = false": OFF,
+  "Turret.CHECKED = true": "The turret motor can move after this. Did \"7 Turret Check\" pass?",
+  "Position.CHECKED = true": "The robot can drive itself after this. Did parts 1 and 2 of \"5 Position Check\" pass?",
+};
+
+async function change(s, value) {
+  const question = QUESTIONS[fullName(s) + " = " + value];
+  if (question && !confirm(question)) return;
+  try {
+    // The time goes along, so Robot Link can refuse a change that got stuck on the way and comes in late.
+    const what = new URLSearchParams({group: s.group, name: s.name, value, pressed_ms: Date.now()});
+    const done = await ask("/live/set?" + what, {
+      method: "POST",
+      // The robot wants the first one. Robot Link on the laptop fills in the second one.
+      headers: {"X-Live": "yes", "X-Tool-Key": TOOL_KEY},
+    });
+    say(fullName(s) + " was " + done.was + " and is now " + done.now, true);
+  } catch (e) {
+    say(e.message, false);
+  }
+  await load();
+}
+
+function makeRow(s) {
+  const row = document.createElement("div");
+  row.className = "one";
+  const label = document.createElement("label");
+  label.textContent = s.name;
+  const isSwitch = s.kind === "boolean";
+  const box = document.createElement(isSwitch ? "button" : "input");
+  box.id = "set-" + fullName(s);
+  label.htmlFor = box.id;
+  if (isSwitch) {
+    box.className = "flip";
+    box.setAttribute("aria-label", s.name);
+    box.onclick = () => change(row.setting, row.setting.value === "true" ? "false" : "true");
+  } else {
+    box.autocomplete = "off";
+    box.enterKeyHint = "send"; // an iPhone's number pad has no Enter or minus, so we keep the full keyboard
+    box.onkeydown = e => {
+      if (e.key === "Enter") change(row.setting, box.value);
+      if (e.key === "Escape") { box.value = row.setting.value; box.blur(); }
+    };
+    box.onblur = () => { box.value = row.setting.value; }; // only Enter changes the robot
+    box.onfocus = () => { box.select(); say("Press Enter to send it to the robot.", true); };
+  }
+  const back = document.createElement("button");
+  back.className = "back";
+  back.onclick = () => change(row.setting, row.setting.start);
+  row.append(label, box, back);
+  return Object.assign(row, {box, back, isSwitch});
+}
+
+function draw() {
+  // After new code the robot can have other settings. Take away the ones it no longer has.
+  const names = new Set(settings.map(fullName));
+  for (const [name, row] of boxes) {
+    if (!names.has(name)) { row.remove(); boxes.delete(name); }
+  }
+  for (const s of settings) {
+    const name = fullName(s);
+    let row = boxes.get(name);
+    if (!row) {
+      let group = document.querySelector('details[data-group="' + s.group + '"]');
+      if (!group) {
+        group = document.createElement("details");
+        group.className = "box";
+        group.dataset.group = s.group;
+        const title = document.createElement("summary");
+        const words = document.createElement("h2");
+        words.textContent = s.group;
+        title.append(words);
+        group.append(title);
+        if (s.group === "Aim") {
+          const note = document.createElement("p");
+          note.className = "soft";
+          note.textContent = "These are in aim/AimSettings.java. Angles are in radians. The ones about how the ball leaves and flies (launchAngle, ballSpeedPerRpm, drag, exitHeight, exitForward) count from the next INIT.";
+          group.append(note);
+        }
+        $("groups").append(group);
+      }
+      row = makeRow(s);
+      boxes.set(name, row);
+      group.append(row);
+    }
+    row.setting = s;
+    const changed = s.value !== s.start;
+    row.classList.toggle("changed", changed);
+    row.back.hidden = !changed;
+    row.back.textContent = "Put back " + (s.start === "" ? "(blank)" : s.start);
+    if (row.isSwitch) {
+      row.box.textContent = s.value === "true" ? "ON" : "OFF";
+      row.box.setAttribute("aria-pressed", s.value);
+    } else if (document.activeElement !== row.box) {
+      row.box.value = s.value;
+    }
+  }
+  const changes = settings.filter(s => s.value !== s.start);
+  $("changedBox").hidden = changes.length === 0;
+  $("changed").textContent = changes
+      .map(s => fullName(s) + " = " + s.value + "      (was " + s.start + ")").join("\n");
+  filter();
+}
+
+function filter() {
+  const words = $("find").value.trim().toLowerCase();
+  for (const [name, row] of boxes) row.hidden = words !== "" && !name.toLowerCase().includes(words);
+  for (const group of document.querySelectorAll("details")) {
+    const showing = [...group.querySelectorAll(".one")].some(row => !row.hidden);
+    group.hidden = !showing;
+    if (words !== "") group.open = showing;
+  }
+}
+
+$("find").oninput = filter;
+keepLoading();
+</script>
+</body>
+</html>

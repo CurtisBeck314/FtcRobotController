@@ -1,0 +1,19 @@
+#!/bin/bash
+# Tests everything on the pretend robot. Takes about a minute. Every line should say PASS.
+cd "$(dirname "$0")"; OUT=$(mktemp -d)
+./build.sh || { echo "FAIL  It doesn't compile"; exit 1; }
+MOST=${JOBS:-$(nproc)}; running() { while [ $(jobs -rp | wc -l) -ge $MOST ]; do sleep 0.1; done; }
+for part in 0 1 2 3 4 5 6 7; do running; ./java.sh tests.Tele $part 8 > $OUT/tele$part 2>&1 & done
+for part in 0 1 2 3; do running; ./java.sh tests.Broken $part 4 > $OUT/tele-broken$part 2>&1 & done
+running; (./java.sh tests.Restart save $OUT/measured.txt; ./java.sh tests.Restart load $OUT/measured.txt) > $OUT/tele-restart 2>&1 &
+for side in red blue; do for plan in 0 1 2 3 4; do for when in first second; do
+  running; ./java.sh tests.Try $side $plan $when > $OUT/auto-$side-$plan-$when 2>&1 &
+done; done; done
+wait
+cat $OUT/tele* | grep "^FAIL\|Exception"
+for f in $OUT/auto-*; do
+  name=$(basename $f); last=$(grep "^shot " $f); want=3; case $name in *-0-*) want=0;; *-3-first|*-4-first) want=6;; esac
+  hits=$(echo "$last" | sed 's/.*hits \([0-9]*\).*/\1/')
+  if [ -n "$last" ] && [ "${hits:-0}" -ge $want ] && ! grep -q "RULE\|Exception\|wall true" $f; then echo "PASS  $name   ($last)"; else echo "FAIL  $name   ($last)"; grep "RULE\|Exception" $f; fi
+done | tee $OUT/autos | grep "^FAIL"
+echo "$(cat $OUT/tele* $OUT/autos | grep -c '^PASS') passed, $(cat $OUT/tele* $OUT/autos | grep -c '^FAIL') failed. Details are in $OUT"

@@ -1,0 +1,78 @@
+package org.firstinspires.ftc.teamcode.robot;
+
+import com.qualcomm.robotcore.hardware.HardwareMap;
+import com.qualcomm.robotcore.hardware.Servo;
+
+import org.firstinspires.ftc.teamcode.Settings;
+
+import java.util.List;
+
+/** The main wheel, the back roller if it has its own motor, the hood if there is one, and the shot counter. */
+public final class Shooter {
+    private final Flywheel wheel;
+    private final Flywheel backRoller;      // null if the robot doesn't have a separate one
+    private final Servo hood;               // null if the robot doesn't have one
+    private final ShotCounter shots = new ShotCounter();
+    private double hoodPosition = -1;
+    private double rollerLost;
+
+    public Shooter(HardwareMap hardwareMap, List<String> problems) {
+        Motor main = new Motor(hardwareMap, Settings.Names.SHOOTER, Settings.Names.SHOOTER_REVERSED, true, problems);
+        Motor helper = Settings.Names.SHOOTER_HELPER.isEmpty() ? null
+                : new Motor(hardwareMap, Settings.Names.SHOOTER_HELPER, Settings.Names.SHOOTER_HELPER_REVERSED, true, problems);
+        wheel = new Flywheel(main, helper);
+
+        backRoller = Settings.Names.BACK_ROLLER.isEmpty() ? null : new Flywheel(
+                new Motor(hardwareMap, Settings.Names.BACK_ROLLER, Settings.Names.BACK_ROLLER_REVERSED, true, problems), null);
+
+        String hoodName = Settings.Names.HOOD_SERVO;
+        hood = hoodName.isEmpty() ? null : hardwareMap.tryGet(Servo.class, hoodName);
+        if (hood == null && !hoodName.isEmpty()) problems.add("No servo called \"" + hoodName + "\"");
+    }
+
+    /** Wheel speed in RPM. 0 turns it off. */
+    public void setTarget(double rpm) {
+        wheel.setTarget(rpm);
+        if (backRoller != null) backRoller.setTarget(rpm * Settings.Shooter.BACK_ROLLER_RATIO);
+    }
+
+    public void setHood(double position) {
+        position = Math.max(0, Math.min(1, position));
+        if (hood == null || Math.abs(position - hoodPosition) < 0.002) return;
+        hood.setPosition(position);
+        hoodPosition = position;
+    }
+
+    /**
+     * Call once per loop. Returns true when a ball just went through.
+     *
+     * @param feeding true while the transfer is pushing balls in (and for a moment after). Only then can it count.
+     */
+    public boolean update(double dt, double batteryVolts, boolean feeding) {
+        wheel.update(dt, batteryVolts);
+        boolean canCount = feeding && wheel.getTarget() > 50 && !wheel.isEncoderDead();
+        boolean shot = shots.update(wheel.getLostRpm(), canCount, dt);
+        wheel.learnTrim(shots.getForgiven());
+        if (shot) wheel.ballWentThrough();
+
+        if (backRoller != null) {
+            backRoller.update(dt, batteryVolts);
+            // Nothing tells the roller's balls apart from its mistakes, so it only learns between shots.
+            if (!feeding) backRoller.learnTrim(backRoller.getLostRpm() - rollerLost);
+            rollerLost = backRoller.getLostRpm();
+        }
+        return shot;
+    }
+
+    public boolean isReady() {
+        return wheel.isReady() && (backRoller == null || backRoller.isReady());
+    }
+
+    public Flywheel getWheel() {
+        return wheel;
+    }
+
+    public ShotCounter getShotCounter() {
+        return shots;
+    }
+}

@@ -1,0 +1,945 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Robot live</title>
+<link rel="icon" href="data:,">
+<!--
+  The live page. The robot shows it at http://192.168.43.1:8080/live and the laptop tool shows
+  the same file at http://localhost:8090/. It uses no internet: everything is in this one file.
+
+  How it is laid out:  1. looks (CSS)   2. what is on the page (HTML)   3. what it does (script)
+  The script asks the robot for new rows 5 times a second and redraws. The STOP button stops
+  whatever is on. The one thing that can lead to motion is the "hold" button on an approval card, and that needs a
+  person's finger on it for a full second. Settings are changed on the page next door, tune.html.
+-->
+<style>
+  :root {
+    color-scheme: light dark;
+    --page: #f3f3f3;  --card: #ffffff;  --ink: #191919;  --soft: #5c5c5c;  --grid: #e7e7e7;  --edge: #c2c2c2;
+    --line1: #257de0; --line2: #f47230; --line3: #00b894; --line4: #f2a600; --line5: #ee7fac; --line6: #008a17;
+    --good: #0aac23;  --warn: #fbb315;  --bad: #c92f30;  --red-wall: #dc3c3d;  --blue-wall: #257de0;
+  }
+  @media (prefers-color-scheme: dark) { :root {
+    --page: #0b0b0b;  --card: #191919;  --ink: #efefef;  --soft: #a8a8a8;  --grid: #303030;  --edge: #474747;
+    --line1: #338ced; --line2: #e76624; --line3: #00a888; --line4: #d28e05; --line5: #e24d8b; --line6: #0aac23;
+  } }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--page); color: var(--ink);
+         font: 17px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  button, .button { font: inherit; font-weight: 700; color: inherit; background: var(--card); cursor: pointer;
+                    border: 1px solid var(--edge); border-radius: 8px; padding: 6px 16px; text-decoration: none; }
+  button:focus-visible, .button:focus-visible, summary:focus-visible { outline: 3px solid var(--line1); outline-offset: 2px; }
+  h2 { font-size: 17px; margin: 0; }
+  small, .soft { color: var(--soft); font-size: 15px; }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  td { text-align: right; padding: 3px 0 3px 12px; }
+  td:first-child { text-align: left; padding-left: 0; }
+
+  /* The strip across the top. It stays put while you scroll, so STOP is always in reach. */
+  #top { position: sticky; top: 0; z-index: 5; }
+  header { display: flex; gap: 10px 24px;
+           padding: 8px 16px; background: var(--card); border-bottom: 1px solid var(--edge); }
+  .fact:first-child { flex: 1; }
+  .fact small, .fact b { display: block; }
+  .fact b { font-size: 24px; line-height: 1.15; }
+  header .button { align-self: center; justify-self: start; white-space: nowrap; }
+  #stop { background: var(--bad); color: #fff; border: 0; font-size: 34px; min-width: 218px; }
+  .warning { display: flex; gap: 10px; align-items: center; padding: 8px 16px; font-size: 20px;
+             font-weight: 600; background: var(--warn); color: #191919; }
+  .warning::before { content: "!"; flex: none; width: 28px; border-radius: 50%; text-align: center;
+                     line-height: 28px; background: #191919; color: #fff; }
+  .warning.serious { background: var(--bad); color: #fff; }
+
+  /* Everything below the strip sits in boxes. */
+  main { padding: 12px 16px 40px; display: grid; gap: 12px; }
+  .box { background: var(--card); border-radius: 10px; padding: 10px 14px; min-width: 0; }
+  .stack { display: grid; gap: 12px; align-content: start; min-width: 0; }
+  .columns { display: grid; gap: 12px; grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); }
+  .pair { display: grid; gap: 12px; grid-template-columns: 1fr 1fr; }
+  .row { display: flex; flex-wrap: wrap; gap: 4px 18px; align-items: center; }
+  .live.old { opacity: 0.5; } /* these numbers are not what the robot is doing now */
+
+  #messages { white-space: pre-line; } /* one message on each line */
+  #big { display: grid; gap: 12px; grid-template-columns: 1.5fr 1fr 0.8fr 1.7fr; }
+  .huge { font-size: 60px; line-height: 1.05; font-weight: 700; white-space: nowrap; }
+  .huge small { font-size: 24px; font-weight: 400; }
+  #mode { font-size: 34px; font-weight: 700; line-height: 1.2; overflow-wrap: anywhere; }
+  #note { font-size: 20px; }
+  #ready, #ballSpots { display: flex; gap: 8px; align-items: center; font-size: 20px; font-weight: 700; }
+  #ready::before, #ballSpots i { content: ""; width: 24px; height: 24px; border-radius: 50%;
+                                 border: 3px solid var(--soft); }
+  #ready.on::before { background: var(--good); border-color: var(--good); }
+  #ballSpots i.full { background: var(--ink); border-color: var(--ink); }
+
+  #pause { margin-left: auto; }
+  #pause.on { background: var(--warn); color: #191919; }
+  canvas { display: block; width: 100%; touch-action: pan-y; }
+  #field { max-width: 390px; aspect-ratio: 1; margin: 0 auto; }
+  .key { display: inline-flex; align-items: center; gap: 6px; }
+  .key i { width: 20px; border-top: 3px solid; }
+  .key i.dashed { border-top-style: dashed; }
+  .key i.tick { width: 0; height: 16px; border-left: 3px solid; }
+  #pickList, #files { max-height: 330px; overflow: auto; }
+  #files td:first-child { overflow-wrap: anywhere; }
+  #pickList label, summary { cursor: pointer; }
+  #pickList input { width: 18px; height: 18px; vertical-align: -3px; }
+  #camera img { width: 100%; border-radius: 8px; display: block; }
+  .bar { height: 14px; min-width: 1px; border-radius: 0 4px 4px 0; background: var(--line1); }
+
+  .ask { border: 4px solid var(--warn); font-size: 20px; }
+  .ask h2 { font-size: 26px; }
+  .ask p { margin: 6px 0; overflow-wrap: anywhere; }
+  .ask .buttons { display: flex; gap: 14px; }
+  .ask button { min-width: 130px; min-height: 72px; font-size: 22px; }
+  .ask button:disabled { opacity: 0.4; cursor: default; }
+  .hold { flex: 1; position: relative; overflow: hidden; border: 3px solid var(--good);
+          touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  .hold .fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--good); opacity: 0.55; }
+  .hold .words { position: relative; }
+
+  @media (max-width: 900px) { /* phones */
+    #top { position: static; }
+    header { display: grid; grid-template-columns: 1fr 1fr; }
+    .columns, .pair { grid-template-columns: minmax(0, 1fr); }
+    #big { grid-template-columns: 1fr 1fr; }
+    #big .wide { grid-column: 1 / -1; }
+    .ask .buttons { flex-direction: column; }
+    #stop { position: fixed; left: 8px; right: 8px; bottom: 8px; z-index: 8; } /* under your thumb */
+    #stopFailed { position: fixed; left: 8px; right: 8px; bottom: 84px; z-index: 8; }
+    main { padding: 10px 10px 100px; }
+  }
+</style>
+</head>
+<body>
+
+<div id="top">
+<header>
+  <div class="fact"><small>Program</small><b id="program">...</b><small id="programState"></small></div>
+  <div class="fact"><small>Robot</small><b id="link">Looking</b><small id="linkHow"></small></div>
+  <div class="fact"><small>Newest data</small><b id="age">-</b><small id="ageNote"></small></div>
+  <div class="fact"><small>Battery</small><b id="volts">-</b><small id="voltsNote"></small></div>
+  <div class="fact"><small>Loop, last 30 s</small><b id="loop">-</b><small id="loopWorst"></small></div>
+  <a class="button" href="/live/tune">Change settings</a>
+  <button id="stop">STOP</button>
+</header>
+  <div id="stopFailed" class="warning serious" role="alert" hidden>STOP may not have worked. Press STOP on the Driver Station.</div>
+  <div id="danger" class="warning serious" role="alert" hidden></div>
+</div>
+<div id="warnings" role="alert"></div>
+
+<main>
+  <div id="messages" class="box" hidden></div>
+  <div id="asks" class="stack" hidden></div>
+
+  <div id="big" class="live">
+    <div class="box wide"><small>Wheel speed</small>
+      <div class="huge"><span id="rpm">-</span> <small id="target"></small></div><div id="ready">-</div></div>
+    <div class="box"><small>Balls on board</small>
+      <div class="huge"><span id="balls">-</span> <small>of 4</small></div>
+      <div id="ballSpots"><i></i><i></i><i></i><i></i></div></div>
+    <div class="box"><small>Shots</small><div id="shots" class="huge">-</div><small id="lastShot"></small></div>
+    <div class="box wide"><small id="modeTitle">Doing now</small><div id="mode">-</div><div id="note"></div></div>
+  </div>
+
+  <div class="columns">
+    <div class="stack live">
+      <div class="box row"><h2 id="chartsTitle">Last 30 seconds</h2>
+        <small id="chartsNote">Point at a chart to read any moment.</small><button id="pause">Pause charts</button></div>
+      <div id="rpmChart" class="box"></div>
+      <div class="pair"><div id="loopChart" class="box"></div><div id="voltsChart" class="box"></div></div>
+      <div class="box"><h2>Charts you pick</h2><div id="pickedCharts"></div>
+        <details id="picker"><summary>Choose columns (this list also shows every newest number)</summary>
+          <small id="pickNote"></small><div id="pickList"></div></details></div>
+    </div>
+    <div class="stack">
+      <div class="box live">
+        <div class="row"><h2>Field from above</h2><span class="key"><i style="color:var(--ink)"></i>front</span>
+          <span class="key"><i style="color:var(--line2)"></i>turret</span></div>
+        <canvas id="field" role="img" aria-label="The robot on the field, seen from above"></canvas>
+        <div id="where" class="soft">-</div></div>
+      <div id="camera" class="box" hidden><h2>Webcam</h2><img alt="Newest webcam picture"><small id="cameraNote"></small></div>
+      <div class="box live"><h2>Where the loop time goes</h2>
+        <small>This whole run, in milliseconds. "1 in 100" is how slow the slow ones are.</small><table id="parts"></table></div>
+    </div>
+  </div>
+
+  <div class="box"><h2>Saved files</h2><small id="filesNote"></small> <small id="copied"></small>
+    <div id="files"></div></div>
+</main>
+
+<script>
+"use strict";
+// The laptop tool swaps in its own secret here when it hands out the page. The robot doesn't.
+window.TOOL_KEY = "__TOOL_KEY__";
+const fromLaptop = !window.TOOL_KEY.startsWith("__");
+
+// ===== Numbers you might want to change =====
+const KEEP_SECONDS = 30;       // how much time the charts show
+const ASK_EVERY_MS = 200;      // how often to ask the robot for new rows
+const LOW_BATTERY = 12.0;      // volts, while the robot is resting
+const GOOD_LOOP_MS = 15;       // a loop faster than this is fine
+const HOLD_STEPS = 20;         // a "yes" button must be held for 20 steps of 50 ms = 1 second
+const MOST_PICKS = 6;          // more lines than this and nobody can read the charts
+const FIRST_PICKS = [{name: "turret_target_deg", color: "--line1"}, {name: "turret_deg", color: "--line2"}];
+
+// ===== What the page knows right now =====
+let columns = [];              // column names, in the order the numbers come
+let columnsAreFresh = false;   // false = ask for the names again (the robot code may have changed)
+let rows = [];                 // the last 30 seconds, oldest first. Each row is a list of numbers.
+let shots = [];                // {time, number} for each ball that left in that time
+let after = 0;                 // the last row number we have
+let run = {program: "", file: "", problem: "", running: false, active: ""}; // the robot's own status
+let words = {};                // mode and note
+let link = {ok: false, state: "Looking", why: "Looking for the robot."};
+let newestAt = 0;              // laptop clock when the last live row came in. 0 = not yet.
+let restVolts = null;          // battery volts the last time the robot sat still
+let paused = null;             // a copy of {rows, shots} while the charts are paused
+let hover = null;              // where the pointer is on a chart: 0 = left end, 1 = right end
+let tool = null;               // what the laptop tool says. Stays null when the robot serves the page.
+let toolIsGone = false;
+let downloading = false;
+
+// ===== Small helpers =====
+const byId = (id) => document.getElementById(id);
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+
+/** Makes a piece of the page. Text goes in as plain words, so a file name can never act as code. */
+function make(tag, className, ...inside) {
+  const piece = document.createElement(tag);
+  piece.className = className;
+  piece.append(...inside);
+  return piece;
+}
+const tableLine = (...cells) => make("tr", "", ...cells.map((cell) => make("td", "", cell)));
+
+function setText(id, text) {
+  if (byId(id).textContent !== text) byId(id).textContent = text;
+}
+
+/** A number for people to read. The robot sends null when it has no reading. */
+function show(value, digits = Math.abs(value) >= 100 ? 0 : 2) {
+  return value === null || value === undefined ? "-" : value.toFixed(digits);
+}
+
+/** One number out of a row, by column name. null if there is no row or no such column. */
+function get(row, name) {
+  const value = row && row[columns.indexOf(name)];
+  return value === undefined ? null : value;
+}
+const newest = (list) => list[list.length - 1];
+
+/**
+ * Asks one address and gives back the answer. "kind" is json, text or arrayBuffer. It gives up
+ * after a while, because bad Wi-Fi can leave a question hanging for minutes.
+ */
+async function ask(address, kind = "json", options = {}, giveUpMs = 3000) {
+  const giveUp = new AbortController();
+  const timer = setTimeout(() => giveUp.abort(), giveUpMs);
+  try {
+    const answer = await fetch(address, {cache: "no-store", signal: giveUp.signal, ...options});
+    if (answer.ok) return await answer[kind]();
+    const said = await answer.text(); // someone answered, but said no. The laptop tool says why in JSON.
+    const problem = new Error(said.startsWith("{") ? JSON.parse(said).message : said);
+    problem.status = answer.status;
+    throw problem;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// ===== Getting data from the robot =====
+/** Runs forever: ask, show, wait a bit. If the robot goes away it just keeps trying. */
+async function followRobot() {
+  while (true) {
+    try {
+      await getNewRows();
+      link = {ok: true, state: "Connected", why: ""};
+    } catch (problem) {
+      link = whyNoData(problem);
+      columnsAreFresh = false;
+    }
+    showNumbers();
+    drawAll();
+    await sleep(link.ok ? ASK_EVERY_MS : 1000);
+  }
+}
+
+async function getNewRows() {
+  if (!columnsAreFresh) {
+    const names = (await ask("/live/about")).columns;
+    if (names.join() !== columns.join()) {
+      startOver();
+      columns = names;
+      buildPicker();
+    }
+    columnsAreFresh = true;
+  }
+  const answer = await ask("/live/rows?after=" + after);
+  const clockWentBack = get(newest(answer.data), "t_s") < get(newest(rows), "t_s") && answer.data.length > 0;
+  const isNewRun = after > 0 && (answer.rows < after || answer.file !== run.file || clockWentBack);
+  const startsAtZero = answer.rows < after; // the robot saw "after" was too big and sent the run from its start
+  run = answer;
+  if (isNewRun) startOver();
+  if (isNewRun && !startsAtZero) return; // we only got the end of the new run, so ask again from 0
+  after = answer.rows;
+  addRows(answer.data);
+}
+
+function startOver() {
+  rows = [];
+  shots = [];
+  after = 0;
+  newestAt = 0;
+  restVolts = null;
+}
+
+function addRows(fresh) {
+  for (const row of fresh) {
+    const last = newest(rows);
+    const time = get(row, "t_s");
+    // The robot can send a row twice if it was adding one while it answered. Skip those.
+    if (time === null || (last && time <= get(last, "t_s"))) continue;
+    if (last && get(row, "shot_count") > get(last, "shot_count")) {
+      shots.push({time: get(row, "last_shot_s") || time, number: get(row, "shot_count")});
+    }
+    rows.push(row);
+    if (run.running) newestAt = Date.now();
+  }
+  if (rows.length === 0) return;
+  // Throw away what is too old to show, so the page never gets slower.
+  const end = get(newest(rows), "t_s");
+  rows.splice(0, rows.findIndex((row) => get(row, "t_s") >= end - KEEP_SECONDS));
+  shots = shots.filter((shot) => shot.time >= end - KEEP_SECONDS);
+
+  // Battery volts only mean something when no motor is pulling on it, so wait for a still second.
+  const still = (row) =>
+    ["shooter_power", "intake_power", "transfer_power"].every((name) => Math.abs(get(row, name)) < 0.03) &&
+    ["vx_ips", "vy_ips"].every((name) => Math.abs(get(row, name)) < 1);
+  const lastSecond = rows.filter((row) => get(row, "t_s") > end - 1);
+  if (end - get(rows[0], "t_s") >= 1 && lastSecond.every(still)) restVolts = get(newest(rows), "battery_v");
+}
+
+function whyNoData(problem) {
+  const no = (state, why) => ({ok: false, state, why});
+  if (problem.status === 403) return no("Live view off", problem.message); // the robot's sentence about rule R704
+  if (toolIsGone) return no("Can't tell", "Robot Link stopped answering. Is its black window still open?");
+  // This is how a robot says "I don't have that page". The cable works, so nobody should start swapping cables.
+  if (problem.status === 404 || problem.message.startsWith("Mime type unknown")) {
+    return no("Connected", "The robot has no live pages. That's normal before our new code is on it, " +
+      "or when COMPETITION is on.");
+  }
+  if (fromLaptop && (!problem.status || problem.status === 503)) { // 503 is what Robot Link says when the robot is silent
+    return no("Not connected", "Robot Link can't reach the robot. Still trying. Is the robot on? " +
+      "Check the USB cable, or join the robot's Wi-Fi.");
+  }
+  if (problem.status) return no("Has a problem", "The robot answered: " + problem.message);
+  return no("Not connected", "Can't reach the robot. Still trying. Is it on, and is this device on its Wi-Fi?");
+}
+
+/** For the slower things. If one fails we skip it, because followRobot already says what is wrong. */
+async function repeat(everyMs, work) {
+  while (true) {
+    if (link.ok) await work().catch((problem) => console.log("Skipped one: " + problem.message));
+    await sleep(link.ok ? everyMs : 500);
+  }
+}
+
+async function getWords() {
+  words = (await ask("/live/now")).values || {};
+}
+
+// ===== The strip and the big numbers =====
+/**
+ * run.active is the program the robot app says is on, even one that sends no numbers.
+ * run.program is the last one that did send numbers.
+ */
+function programAndState() {
+  if (!link.ok) return [run.active || run.program || "-", "Can't tell right now"];
+  if (!run.active) return run.program ? [run.program, "Stopped"] : ["None yet", "Start one on the Driver Station"];
+  if (run.laptop_run === "getting ready") return [run.active, "About to start by itself"];
+  if (!run.started) return [run.active, "In INIT, waiting for PLAY"];
+  if (!run.running) return [run.active, "Running, but it sends no numbers"];
+  if (run.laptop_run) return [run.active, "Running, stops by itself in " + show(run.laptop_run_left_s, 0) + " s"];
+  return [run.active, "Running"];
+}
+
+function showNumbers() {
+  const number = (name) => get(newest(rows), name);
+  const isLive = link.ok && run.running;
+  const [program, state] = programAndState();
+  setText("program", program);
+  setText("programState", state);
+  setText("link", link.state);
+  setText("linkHow", tool && !toolIsGone ? tool.how : "");
+  if (link.ok && run.active === "") byId("stopFailed").hidden = true; // nothing is on, so it did stop
+
+  const age = (Date.now() - newestAt) / 1000;
+  setText("age", newestAt === 0 ? "-" : age < 1 ? "Under 1 s" : show(age, 0) + " s old");
+  setText("ageNote", rows.length === 0 ? "" : isLive ? "live" : "not live");
+  setText("volts", show(number("battery_v"), 1) + " V");
+  setText("voltsNote", restVolts === null ? "while working" : show(restVolts, 1) + " V at rest");
+  const loops = rows.map((row) => get(row, "loop_ms")).filter((ms) => ms !== null).sort((a, b) => a - b);
+  setText("loop", show(loops[Math.floor(loops.length / 2)], 1) + " ms");
+  setText("loopWorst", "worst " + show(newest(loops), 0) + " ms");
+
+  const target = number("rpm_target");
+  // An old READY must never glow green, so it also needs fresh data.
+  const ready = number("wheel_ready") === 1 && target > 0 && isLive;
+  setText("rpm", show(number("rpm"), 0));
+  setText("target", target > 0 ? "of " + show(target, 0) + " RPM" : target === 0 ? "RPM, wheel off" : "RPM");
+  setText("ready", ready ? "READY" : "Not ready");
+  byId("ready").className = ready ? "on" : "";
+  const balls = number("balls_on_board");
+  setText("balls", show(balls, 0));
+  [...byId("ballSpots").children].forEach((spot, i) => { spot.className = i < balls ? "full" : ""; });
+  setText("shots", show(number("shot_count"), 0));
+  const sinceShot = show(number("t_s") - number("last_shot_s"), 0);
+  setText("lastShot", !isLive ? "in the last run" : number("shot_count") > 0 ? "last one " + sinceShot + " s ago" : "none yet");
+  setText("modeTitle", isLive ? "Doing now" : "Was doing");
+  setText("mode", words.mode || "-");
+  setText("note", words.note || "");
+  // Fade numbers that don't belong to what the robot is doing right now.
+  const isOld = !link.ok || (run.started && !run.running);
+  document.querySelectorAll(".live").forEach((part) => part.classList.toggle("old", isOld));
+  // After a run the charts are still worth reading, but the big numbers are only the last thing we heard.
+  byId("big").classList.toggle("old", !isLive);
+  showWarnings();
+  showMessages();
+}
+
+function showMessages() {
+  // Robot Link has its own list of messages. Without it, just say how the laptop's last start ended.
+  const ended = run.laptop_run_result ? ["Last start from the laptop: " + run.laptop_run_result] : [];
+  let messages = tool ? tool.messages : ended;
+  // The one message that can't wait gets the red bar. Then nobody knows what is running, so don't say it.
+  const danger = messages.find((text) => text.startsWith("PRESS STOP")) || "";
+  setText("danger", danger);
+  byId("danger").hidden = !danger;
+  if (danger) messages = messages.filter((text) => text !== danger && !text.startsWith("Running "));
+  if (toolIsGone) messages = []; // they were true when Robot Link said them, but who knows now
+  setText("messages", messages.join("\n"));
+  byId("messages").hidden = messages.length === 0;
+}
+
+function showWarnings() {
+  const list = [];
+  if (!link.ok) list.push(link.why);
+  if (link.ok && run.driver_station === false) {
+    list.push("The Driver Station isn't connected. The robot won't start anything until it is.");
+  }
+  if (link.ok && run.problem) list.push("The robot says: " + run.problem);
+  if (restVolts !== null && restVolts < LOW_BATTERY) {
+    list.push("Battery is low: " + show(restVolts, 1) + " V at rest. Put in a charged one.");
+  }
+  if (link.ok && get(newest(rows), "pose_good") === 0) {
+    list.push("The robot isn't using its position. The Driver Station says why, next to Position.");
+  }
+  const pieces = list.map((text) => make("div", "warning", text));
+  const now = make("div", "", ...pieces);
+  if (byId("warnings").innerHTML !== now.outerHTML) byId("warnings").replaceChildren(now);
+}
+
+// ===== Charts =====
+const charts = [];
+const shown = () => paused || {rows, shots}; // what the charts and the field show
+
+/**
+ * Puts one chart in a box. "lines" is a list like {name: "rpm", label: "wheel", color: "--line1"}.
+ * Options: height in pixels, low and high (the least the chart must show), shots (true = a tick
+ * for each ball that left), guide (a dashed line to compare with, {at: 12, label: "12 volts"}).
+ */
+function addChart(box, title, lines, options) {
+  const top = make("div", "row", make("h2", "", title));
+  const values = lines.map((line) => {
+    const mark = make("i", line.dashed ? "dashed" : "");
+    mark.style.color = "var(" + line.color + ")";
+    const value = make("b", "", "-");
+    top.append(line.label ? make("span", "key", mark, line.label, value) : value);
+    return value;
+  });
+  if (options.shots) top.append(make("span", "key", make("i", "tick"), "a shot"));
+  if (options.guide) top.append(make("span", "key soft", make("i", "dashed"), options.guide.label));
+  const canvas = make("canvas", "");
+  canvas.style.height = options.height + "px";
+  canvas.addEventListener("pointermove", (event) => {
+    hover = Math.min(1, Math.max(0, (event.offsetX - LEFT) / (canvas.clientWidth - LEFT - RIGHT)));
+    requestAnimationFrame(drawAll);
+  });
+  canvas.addEventListener("pointerleave", () => { hover = null; requestAnimationFrame(drawAll); });
+  const whole = make("div", "", top, canvas);
+  box.append(whole);
+  charts.push({lines, options, values, canvas, whole});
+}
+
+function drawAll() {
+  if (document.hidden) return; // nobody is looking
+  charts.forEach(drawChart);
+  drawField();
+}
+
+/** The row under the pointer, or the newest one when nobody is pointing. */
+function rowToRead() {
+  const list = shown().rows;
+  if (hover === null || list.length === 0) return newest(list);
+  const wanted = get(newest(list), "t_s") - (1 - hover) * KEEP_SECONDS;
+  return list.find((row) => get(row, "t_s") >= wanted);
+}
+
+/** Makes the canvas as sharp as the screen, wipes it, and gives back a pen to draw with. */
+function startDrawing(canvas) {
+  const sharp = window.devicePixelRatio || 1;
+  canvas.width = Math.round(canvas.clientWidth * sharp); // setting the width also wipes it
+  canvas.height = Math.round(canvas.clientHeight * sharp);
+  const pen = canvas.getContext("2d");
+  pen.scale(sharp, sharp);
+  pen.font = "14px system-ui, sans-serif";
+  pen.lineJoin = "round";
+  pen.textBaseline = "middle";
+  pen.fillStyle = color("--soft");
+  return pen;
+}
+
+function color(name) {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+}
+
+function drawLine(pen, colorName, thick, x1, y1, x2, y2) {
+  pen.strokeStyle = color(colorName);
+  pen.lineWidth = thick;
+  pen.beginPath();
+  pen.moveTo(x1, y1);
+  pen.lineTo(x2, y2);
+  pen.stroke();
+}
+
+/** Picks round numbers for the side of a chart: steps of 1, 2 or 5 (or 10, 20, 50 and so on). */
+function roundScale(low, high, height) {
+  if (high - low < 1e-6) { low -= 1; high += 1; } // a flat line still needs some room
+  const rough = (high - low) / Math.max(2, height / 45);
+  const ten = Math.pow(10, Math.floor(Math.log10(rough)));
+  const step = [1, 2, 5, 10].map((n) => n * ten).find((n) => n >= rough);
+  return {low: Math.floor(low / step) * step, high: Math.ceil(high / step) * step, step};
+}
+
+const LEFT = 52, RIGHT = 10, TOP = 12, BOTTOM = 24; // room around a chart for its numbers
+
+function drawChart(chart) {
+  const {lines, options, values, canvas} = chart;
+  const pen = startDrawing(canvas);
+  const view = shown();
+  const width = canvas.clientWidth - LEFT - RIGHT;
+  const height = canvas.clientHeight - TOP - BOTTOM;
+  const floor = TOP + height;
+  const end = get(newest(view.rows), "t_s") || 0;
+
+  const numbers = lines.flatMap((line) => view.rows.map((row) => get(row, line.name))).filter((n) => n !== null);
+  const low = numbers.reduce((a, b) => Math.min(a, b), options.low === undefined ? Infinity : options.low);
+  const high = numbers.reduce((a, b) => Math.max(a, b), options.high === undefined ? -Infinity : options.high);
+  const scale = low <= high ? roundScale(low, high, height) : roundScale(0, 1, height);
+  const x = (time) => LEFT + (1 - (end - time) / KEEP_SECONDS) * width;
+  const y = (value) => TOP + (1 - (value - scale.low) / (scale.high - scale.low)) * height;
+
+  // Grid, the numbers up the side and the seconds along the bottom
+  const digits = Math.max(0, -Math.floor(Math.log10(scale.step) + 1e-9));
+  pen.textAlign = "right";
+  for (let value = scale.low; value < scale.high + scale.step / 2; value += scale.step) {
+    drawLine(pen, "--grid", 1, LEFT, y(value), LEFT + width, y(value));
+    pen.fillText(value.toFixed(digits), LEFT - 8, y(value));
+  }
+  const isNow = !paused && run.running && link.ok; // after a run, the right edge is where it ended
+  pen.fillText(isNow ? "now" : paused ? "paused" : "end", LEFT + width, floor + 15);
+  pen.textAlign = "center";
+  for (const ago of [10, 20, 30]) pen.fillText("-" + ago + " s", x(end - ago), floor + 15);
+  if (numbers.length === 0) {
+    pen.fillText(run.program ? "No numbers for this yet" : "Waiting for a program to run", LEFT + width / 2, TOP + height * 3 / 8);
+  }
+
+  if (options.guide) {
+    pen.setLineDash([6, 4]);
+    drawLine(pen, "--soft", 1.5, LEFT, y(options.guide.at), LEFT + width, y(options.guide.at));
+    pen.setLineDash([]);
+  }
+  if (options.shots) {
+    for (const shot of view.shots) drawLine(pen, "--ink", 3, x(shot.time), floor - 16, x(shot.time), floor);
+  }
+
+  // The lines themselves. A null leaves a gap.
+  const read = rowToRead();
+  lines.forEach((line, i) => {
+    pen.strokeStyle = color(line.color);
+    pen.lineWidth = line.dashed ? 1.5 : 2;
+    pen.setLineDash(line.dashed ? [6, 4] : []);
+    pen.beginPath();
+    let penIsDown = false;
+    for (const row of view.rows) {
+      const value = get(row, line.name);
+      if (value === null) { penIsDown = false; continue; }
+      if (penIsDown) pen.lineTo(x(get(row, "t_s")), y(value));
+      else pen.moveTo(x(get(row, "t_s")), y(value));
+      penIsDown = true;
+    }
+    pen.stroke();
+    values[i].textContent = show(get(read, line.name));
+  });
+  pen.setLineDash([]);
+
+  // A thin line at the moment being pointed at, on every chart at once
+  if (hover === null || !read) return;
+  const time = get(read, "t_s");
+  const shot = options.shots && view.shots.find((one) => Math.abs(one.time - time) < 0.2);
+  drawLine(pen, "--ink", 1, x(time), TOP, x(time), floor);
+  pen.fillStyle = color("--ink");
+  pen.textAlign = hover < 0.5 ? "left" : "right"; // on the side with more room
+  pen.fillText("  " + show(end - time, 1) + (isNow ? " s ago" : " s earlier") + (shot ? ", shot " + shot.number : "") + "  ", x(time), TOP + 4);
+}
+
+byId("pause").addEventListener("click", () => {
+  paused = paused ? null : {rows: rows.slice(), shots};
+  byId("pause").className = paused ? "on" : "";
+  setText("pause", paused ? "Go back to live" : "Pause charts");
+  setText("chartsTitle", paused ? "Paused" : "Last 30 seconds");
+  setText("chartsNote", paused ? "Point at a chart to read any moment. The big numbers are still live."
+                               : "Point at a chart to read any moment.");
+  drawAll();
+});
+
+// ===== Charts you pick. Columns with the same unit share a chart. Others get their own, because
+// ===== 3000 RPM and 12 volts on one scale would flatten the volts into a straight line.
+let picks = FIRST_PICKS;
+try { // a private window can refuse to remember things, and then we use the first picks
+  picks = JSON.parse(localStorage.getItem("picks")) || FIRST_PICKS;
+} catch (problem) { console.log("Can't remember picks: " + problem.message); }
+
+function unitOf(name) {
+  if (name.startsWith("rpm")) return "RPM";
+  if (name.startsWith("balls") || name === "shot_count") return "Balls"; // "balls_in" is not inches
+  const units = {s: "Seconds", ms: "Milliseconds", in: "Inches", ips: "Inches per second",
+                 deg: "Degrees", dps: "Degrees per second", a: "Amps", v: "Volts"};
+  const ending = name.split("_").pop();
+  return units[ending] || ending[0].toUpperCase() + ending.slice(1); // "shooter_power" goes under Power
+}
+
+function pick(name, wanted) {
+  picks = picks.filter((one) => one.name !== name);
+  if (wanted) {
+    // Take the first color its own chart isn't using. The other lines keep the color they had.
+    const taken = picks.filter((one) => unitOf(one.name) === unitOf(name)).map((one) => one.color);
+    picks.push({name, color: [1, 2, 3, 4, 5, 6].map((n) => "--line" + n).find((one) => !taken.includes(one))});
+  }
+  try { localStorage.setItem("picks", JSON.stringify(picks)); } catch (problem) { /* it just won't remember */ }
+  buildPicker();
+}
+
+/** The list of every column with a box to tick, and one chart for each unit that was picked. */
+function buildPicker() {
+  const good = picks.filter((one) => columns.includes(one.name));
+  const full = good.length >= MOST_PICKS;
+  setText("pickNote", full ? MOST_PICKS + " is the most that stays readable. Untick one to add another." : "");
+  byId("pickList").replaceChildren(make("table", "", ...columns.map((name) => {
+    const tick = make("input", "");
+    tick.type = "checkbox";
+    tick.checked = good.some((one) => one.name === name);
+    tick.disabled = full && !tick.checked;
+    tick.addEventListener("change", () => pick(name, tick.checked));
+    return tableLine(make("label", "", tick, " " + name), "-");
+  })));
+  fillPicker();
+
+  byId("pickedCharts").replaceChildren();
+  charts.splice(3); // the first three charts always stay
+  for (const unit of new Set(good.map((one) => unitOf(one.name)))) {
+    const lines = good.filter((one) => unitOf(one.name) === unit).map((one) => ({...one, label: one.name}));
+    addChart(byId("pickedCharts"), unit, lines, {height: 150});
+  }
+  drawAll();
+}
+
+async function fillPicker() {
+  byId("pickList").querySelectorAll("tr").forEach((line, i) => {
+    line.lastChild.textContent = show(get(newest(rows), columns[i]));
+  });
+}
+
+// ===== The field: 144 x 144 inches, middle is (0,0), +x to the right, +y away from the audience =====
+function drawField() {
+  const pen = startDrawing(byId("field"));
+  const middle = byId("field").clientWidth / 2;
+  const inch = middle / 80; // the drawing is 160 inches wide, to leave room for the walls and the words
+  const x = (inches) => middle + inches * inch;
+  const y = (inches) => middle - inches * inch; // the screen counts down, the field counts up
+  for (let at = -72; at <= 72; at += 24) { // the edges of the 2 foot tiles
+    drawLine(pen, "--grid", 1, x(at), y(-72), x(at), y(72));
+    drawLine(pen, "--grid", 1, x(-72), y(at), x(72), y(at));
+  }
+  drawLine(pen, "--red-wall", 3 * inch, x(-73.5), y(-72), x(-73.5), y(72));
+  drawLine(pen, "--blue-wall", 3 * inch, x(73.5), y(-72), x(73.5), y(72));
+  pen.textAlign = "center";
+  pen.fillText("red wall", x(-62), y(-76));
+  pen.fillText("audience", x(0), y(-76));
+  pen.fillText("blue wall", x(62), y(-76));
+
+  const view = shown();
+  const row = paused ? rowToRead() : newest(view.rows); // while paused, it follows the pointer on the charts
+  const atX = get(row, "x_in");
+  const atY = get(row, "y_in");
+  const heading = get(row, "heading_deg");
+  if (atX === null || atY === null || heading === null) return setText("where", "No position yet");
+  setText("where", "x " + show(atX, 1) + " in, y " + show(atY, 1) + " in, facing " + show(heading, 0) + " degrees");
+
+  // Where it has been. Older pieces are fainter. Every 10th row is plenty.
+  const trail = view.rows.filter((one, i) => i % 10 === 0 && get(one, "x_in") !== null && get(one, "t_s") <= get(row, "t_s"));
+  for (let i = 1; i < trail.length; i++) {
+    pen.globalAlpha = 0.5 * (1 - (get(row, "t_s") - get(trail[i], "t_s")) / KEEP_SECONDS);
+    drawLine(pen, "--ink", 3, x(get(trail[i - 1], "x_in")), y(get(trail[i - 1], "y_in")),
+             x(get(trail[i], "x_in")), y(get(trail[i], "y_in")));
+  }
+  pen.globalAlpha = 1;
+
+  // The robot, an 18 inch square. Turn the paper to its heading, then draw as if it faced right.
+  pen.translate(x(atX), y(atY));
+  pen.rotate(-heading * Math.PI / 180);
+  pen.fillStyle = color("--card");
+  pen.strokeStyle = color("--ink");
+  pen.lineWidth = 3;
+  pen.fillRect(-9 * inch, -9 * inch, 18 * inch, 18 * inch);
+  pen.strokeRect(-9 * inch, -9 * inch, 18 * inch, 18 * inch);
+  drawLine(pen, "--ink", 6, 0, 0, 9 * inch, 0); // its front
+  const turret = get(row, "turret_deg");
+  if (turret === null) return;
+  pen.rotate(-turret * Math.PI / 180); // the turret angle starts from the robot's front
+  drawLine(pen, "--line2", 5, 0, 0, 22 * inch, 0);
+}
+
+// ===== Where the loop time goes =====
+async function getLoopParts() {
+  const parts = (await ask("/live/loop")).parts;
+  const longest = Math.max(0.001, ...parts.map((part) => part.usual_ms));
+  const lines = parts.map((part) => {
+    const bar = make("div", "bar");
+    bar.style.width = 100 * part.usual_ms / longest + "%";
+    const line = tableLine(part.name, bar, show(part.usual_ms, 1), show(part.slow_1_in_100_ms, 1), show(part.worst_ms, 1));
+    line.children[1].style.width = "28%";
+    return line;
+  });
+  const top = tableLine("Part", "", "Usual", "1 in 100", "Worst");
+  top.className = "soft";
+  byId("parts").replaceChildren(top, ...lines);
+}
+
+// ===== Saved files =====
+async function getFiles() {
+  if (downloading) return; // drawing the list again would wipe out the progress words
+  const files = (await ask("/live/logs")).files;
+  setText("filesNote", files.length ? "Newest first. They open in Excel." : "None yet. Each run makes one.");
+  byId("files").replaceChildren(make("table", "", ...files.map((file) => {
+    const button = make("button", "", "Download");
+    button.addEventListener("click", () => download(file.name, button));
+    const size = file.bytes < 1e6 ? Math.ceil(file.bytes / 1000) + " KB" : show(file.bytes / 1e6, 1) + " MB";
+    return tableLine(file.name, size, button);
+  })));
+}
+
+/** The robot hands out at most 512 KB at a time, so get every part and then join them. */
+async function download(name, button) {
+  if (downloading) return;
+  downloading = true;
+  try {
+    // A file that is still being written keeps growing, so stop at the size it has right now.
+    const size = (await ask("/live/logs")).files.find((file) => file.name === name).bytes;
+    const parts = [];
+    let have = 0;
+    while (have < size) {
+      button.textContent = Math.floor(100 * have / size) + "%";
+      const part = await ask("/live/log?name=" + encodeURIComponent(name) + "&from=" + have, "arrayBuffer", {}, 30000);
+      if (part.byteLength === 0) break;
+      parts.push(part);
+      have += part.byteLength;
+    }
+    const saver = make("a", "");
+    saver.href = URL.createObjectURL(new Blob(parts, {type: "text/csv"}));
+    saver.download = name;
+    saver.click();
+    setTimeout(() => URL.revokeObjectURL(saver.href), 60000); // give the browser time to save it
+    button.textContent = "Saved";
+  } catch (problem) {
+    button.textContent = "Failed, try again";
+  }
+  downloading = false;
+}
+
+// ===== STOP. It doesn't look at anything else on the page, so it works even when the numbers are old. =====
+/** Asks for a stop, then checks that nothing is on any more. The laptop tool does both by itself. */
+async function stopRobot() {
+  if (fromLaptop) return tellTool("/tool/stop", {});
+  await ask("/live/stop", "text", {method: "POST", headers: {"X-Live": "yes"}});
+  for (let look = 0; look < 10; look++) {
+    if ((await ask("/live/now")).active === "") return;
+    await sleep(200);
+  }
+  throw new Error("Something is still on.");
+}
+
+byId("stop").addEventListener("click", async () => {
+  setText("stop", "Stopping");
+  try {
+    await stopRobot();
+    byId("stopFailed").hidden = true;
+    setText("stop", "Stopped");
+    setTimeout(() => setText("stop", "STOP"), 1000);
+  } catch (problem) {
+    byId("stopFailed").hidden = false; // stays up until a STOP works
+    setText("stop", "STOP");
+  }
+});
+
+// ===== The laptop tool: approval cards and the webcam. The robot's own page has none of this. =====
+async function followTool() {
+  while (true) {
+    try {
+      tool = await ask("/tool/status");
+      toolIsGone = false;
+      showTool();
+    } catch (problem) {
+      toolIsGone = true;
+      showCards([]); // an old card must never stay up to be pressed
+    }
+    await sleep(1000);
+  }
+}
+
+function showTool() {
+  setText("copied", tool.copied_files + " are copied to this laptop. " +
+    (tool.drive_folder ? "They also go to " + tool.drive_folder + "." : "Google Drive copy is off."));
+  showCards(tool.requests);
+
+  const camera = tool.camera;
+  const hasPicture = camera.on && camera.age_s >= 0; // -1 means it is on but took no picture yet
+  const picture = byId("camera").querySelector("img");
+  byId("camera").hidden = !hasPicture;
+  // The changing number at the end makes the browser get a new picture instead of its saved one.
+  if (hasPicture && picture.complete) picture.src = "/tool/camera.jpg?" + Date.now();
+  setText("cameraNote", camera.name + (camera.age_s > 5 ? " (this picture is " + show(camera.age_s, 0) + " s old)" : ""));
+}
+
+function tellTool(address, body) {
+  const headers = {"Content-Type": "application/json", "X-Tool-Key": window.TOOL_KEY};
+  return ask(address, "text", {method: "POST", headers, body: JSON.stringify(body)});
+}
+
+const cards = new Map(); // everything a request says -> its card on the page
+
+function showCards(requests) {
+  // If any word or number in a request changes, it gets a new card, and a hold in progress on the
+  // old one ends. So a yes is always for exactly what was on the screen.
+  const wanted = new Map(requests.map((r) => [JSON.stringify(
+    [r.id, r.action, r.program, r.group, r.name, r.value, r.old_value, r.seconds, r.why, r.from]), r]));
+  for (const [says, card] of cards) {
+    if (!wanted.has(says)) { card.remove(); cards.delete(says); }
+  }
+  for (const [says, request] of wanted) {
+    if (!cards.has(says)) cards.set(says, makeCard(request));
+    if (!cards.get(says).isConnected) byId("asks").append(cards.get(says));
+    const left = Math.max(0, Math.round(request.expires_in_s));
+    cards.get(says).querySelector(".left").textContent =
+      "This question goes away in " + Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0") + ".";
+  }
+  byId("asks").hidden = cards.size === 0;
+}
+
+function makeCard(request) {
+  const isStart = request.action === "start";
+  const old = request.old_value === null ? "" : " from " + request.old_value; // null = the tool couldn't read it
+  const title = isStart ? " wants to START \"" + request.program + "\""
+    : " wants to CHANGE " + request.group + " " + request.name + old + " to " + request.value;
+  const limit = isStart ? "Time limit: " + request.seconds + " seconds, then the robot stops it by itself. " : "";
+  const result = make("p", "soft");
+  const buttons = make("div", "buttons");
+  const lock = (locked) => { for (const button of buttons.children) button.disabled = locked; };
+  const answer = async (say) => {
+    lock(true); // one answer for one question
+    result.textContent = "Sending your " + say + "...";
+    try {
+      // The time goes along, so Robot Link can refuse a yes that got stuck on the way and comes in late.
+      await tellTool("/tool/answer", {id: request.id, answer: say, pressed_ms: Date.now()});
+      result.textContent = "Your " + say + " was sent.";
+    } catch (problem) {
+      result.textContent = "That may not have worked: " + problem.message + " Look at the robot before you try again.";
+      lock(false);
+    }
+  };
+  if (isStart) buttons.append(holdButton("Hold to say: the robot is clear, start it", () => answer("yes")));
+  if (request.action === "set") buttons.append(holdButton("Hold to allow this change", () => answer("yes")));
+  const no = make("button", "", "No");
+  no.addEventListener("click", () => answer("no"));
+  buttons.append(no);
+  return make("div", "box ask", make("h2", "", "Claude (" + (request.from || "didn't say which chat") + ")" + title),
+    make("p", "", request.why || "No reason given."), make("p", "", limit, make("span", "left")),
+    make("p", "", make("b", "", "Robot on blocks or area clear. Someone has the Driver Station with a thumb on STOP.")),
+    buttons, result);
+}
+
+/**
+ * A button that only works if a person holds it for a full second. Letting go early, sliding off,
+ * switching windows or the card going away all count as letting go. It counts small steps instead of
+ * looking at a clock, so if the page freezes, the frozen time doesn't count as holding.
+ */
+function holdButton(text, whenHeld) {
+  const fill = make("span", "fill");
+  const button = make("button", "hold", fill, make("span", "words", text));
+  let steps = 0;
+  let timer = null;
+  const letGo = () => {
+    clearInterval(timer);
+    timer = null;
+    steps = 0;
+    fill.style.width = "0";
+  };
+  const step = () => {
+    if (!button.isConnected || button.disabled || !document.hasFocus()) return letGo();
+    steps++;
+    fill.style.width = 100 * steps / HOLD_STEPS + "%";
+    if (steps < HOLD_STEPS) return;
+    letGo();
+    whenHeld();
+  };
+  const begin = (event) => {
+    // isTrusted is false when a script pretends to press. Only a real finger, mouse or key counts.
+    if (event.isTrusted && timer === null && !button.disabled) timer = setInterval(step, 50);
+  };
+  button.addEventListener("pointerdown", (event) => {
+    // A browser acts as if a finger stays on what it touched first. Turn that off, or sliding off wouldn't count.
+    if (event.target.hasPointerCapture(event.pointerId)) event.target.releasePointerCapture(event.pointerId);
+    if (event.button === 0) begin(event);
+  });
+  button.addEventListener("keydown", (event) => {
+    if (event.key !== " " && event.key !== "Enter") return;
+    event.preventDefault();
+    if (!event.repeat) begin(event);
+  });
+  for (const name of ["pointerup", "pointerleave", "pointercancel", "keyup", "blur"]) button.addEventListener(name, letGo);
+  button.addEventListener("contextmenu", (event) => event.preventDefault()); // a long press on a phone opens a menu
+  return button;
+}
+
+// ===== Start =====
+addChart(byId("rpmChart"), "Wheel RPM", [
+  {name: "rpm_target", label: "target", color: "--soft", dashed: true},
+  {name: "rpm", label: "wheel", color: "--line1"}], {height: 215, low: 0, high: 1000, shots: true});
+addChart(byId("loopChart"), "Loop time, ms", [{name: "loop_ms", color: "--line1"}],
+  {height: 130, low: 0, high: 20, guide: {at: GOOD_LOOP_MS, label: "under " + GOOD_LOOP_MS + " is good"}});
+addChart(byId("voltsChart"), "Battery, volts", [{name: "battery_v", color: "--line1"}],
+  {height: 130, low: 11, high: 13, guide: {at: LOW_BATTERY, label: "low at rest"}});
+
+if (fromLaptop) followTool(); // a robot writes an error in its log for every page it doesn't have
+followRobot();
+repeat(500, getWords);
+repeat(1000, getLoopParts);
+repeat(1000, fillPicker);
+repeat(10000, getFiles);
+window.addEventListener("resize", drawAll);
+</script>
+</body>
+</html>

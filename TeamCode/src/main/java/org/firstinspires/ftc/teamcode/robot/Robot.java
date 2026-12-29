@@ -1,0 +1,528 @@
+package org.firstinspires.ftc.teamcode.robot;
+
+import com.qualcomm.hardware.lynx.LynxModule;
+import com.qualcomm.robotcore.hardware.Gamepad;
+import com.qualcomm.robotcore.hardware.HardwareMap;
+import com.qualcomm.robotcore.hardware.VoltageSensor;
+import com.qualcomm.robotcore.util.ElapsedTime;
+
+import org.firstinspires.ftc.robotcore.external.Telemetry;
+import org.firstinspires.ftc.teamcode.Settings;
+import org.firstinspires.ftc.teamcode.aim.AimSettings;
+import org.firstinspires.ftc.teamcode.shared.Alliance;
+import org.firstinspires.ftc.teamcode.shared.HiveSide;
+import org.firstinspires.ftc.teamcode.shared.Motion;
+import org.firstinspires.ftc.teamcode.shared.Pose;
+import org.firstinspires.ftc.teamcode.shared.ShotPlan;
+import org.firstinspires.ftc.teamcode.shared.Snapshot;
+import org.firstinspires.ftc.teamcode.telemetry.LiveData;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * The whole robot. TeleOp, autonomous and the test programs all use this one class.
+ *
+ * Every loop goes:
+ *   robot.look()      read every sensor once
+ *   ...decide...      the program says what it wants (drive, intake, shoot)
+ *   robot.act()       send it to the motors
+ *
+ * Reading everything at the start means every decision in a loop uses the same numbers.
+ * look() never moves anything, so it's safe to call during INIT. act() is only for after START.
+ */
+public final class Robot {
+    public final Drive drive;
+    public final Position position;
+    public final Intake intake;
+    public final Transfer transfer;
+    public final Shooter shooter;
+    public final Turret turret;
+    public final BallTracker balls = new BallTracker();
+    public final HiveTracker hive = new HiveTracker();
+    public final Shooting shooting = new Shooting();
+
+    /** Stop for a second after the ball that should tip the hive, so the driver can look. Autonomous turns this off. */
+    public boolean pauseForTip = true;
+
+    /** Everything we know right now. */
+    public final Snapshot now = new Snapshot();
+    /** How to shoot from here. */
+    public final ShotPlan plan = new ShotPlan();
+    /** Warnings about things that are missing or broken. Shown on the Driver Station. */
+    public final List<String> problems = new ArrayList<>();
+
+    /** Saves every loop to a file, and shows it on the laptop. Nothing else here needs it. */
+    private final LiveData live = new LiveData();
+
+    private final List<LynxModule> hubs;
+    private final VoltageSensor battery;
+    private final ElapsedTime clock = new ElapsedTime();
+    private final ElapsedTime sinceBattery = new ElapsedTime();
+    private final ElapsedTime sinceFeedStarted = new ElapsedTime();
+    private final ElapsedTime sinceTransferRan = new ElapsedTime(0);
+    private final SimpleAim simpleAim = new SimpleAim();
+    private final SmartAim smartAim = new SmartAim();
+
+    private double dt;
+    private double lastTime;
+    private final ElapsedTime sinceHubsAnswered = new ElapsedTime();
+    private final ElapsedTime sinceAmps = new ElapsedTime();
+    private final SwitchMenu switches = new SwitchMenu();
+    private boolean hubsAnswered = true;
+    private boolean hubDead;
+    private boolean turretWasBroken;        // the last time every hub answered
+    private double sinceReading;            // seconds since the hubs last gave us real numbers
+    private boolean readTransferNext;
+    private boolean shotNow;
+    private boolean ballInNow;
+    private boolean tippedNow;
+    private boolean noWayIn;                // the smart aim says no ball can go in from here, for example too close
+    private boolean feedingBefore;
+    private int shotsBeforeFeed;
+    private boolean fullBeforeFeed;
+    private final ElapsedTime sinceNotA = new ElapsedTime();
+
+    // What the program is asking for
+    private Motion wantedMotion;            // null means use the stick powers instead
+    private double stickForward;
+    private double stickLeft;
+    private double stickTurn;
+    private Intake.Ask intakeAsk = Intake.Ask.OFF;
+    private boolean feedAnyway;
+    private double wheelRpm;
+    private double hoodPosition;
+
+    /** The name is what the saved file gets called. */
+    public Robot(HardwareMap hardwareMap, String programName) {
+        Measured.load();
+
+        // Ask each hub for all its readings in one message. It's about ten times faster than one at a time.
+        hubs = hardwareMap.getAll(LynxModule.class);
+        for (LynxModule hub : hubs) hub.setBulkCachingMode(LynxModule.BulkCachingMode.MANUAL);
+        battery = hardwareMap.voltageSensor.iterator().hasNext() ? hardwareMap.voltageSensor.iterator().next() : null;
+        if (battery != null) now.batteryVolts = battery.getVoltage();
+
+        drive = new Drive(hardwareMap, problems);
+        position = new Position(hardwareMap, problems);
+        intake = new Intake(hardwareMap, problems);
+        transfer = new Transfer(hardwareMap, problems);
+        shooter = new Shooter(hardwareMap, problems);
+        turret = new Turret(hardwareMap, problems);
+        if (turret.isMissing()) problems.add("Not using a turret, so the whole robot will turn to aim.");
+
+        now.mode = programName;
+        live.start(hardwareMap, programName);
+    }
+
+    // ------------------------------------------------------------------ starting a match
+
+    /** Autonomous calls this. The robot must be sitting still at this spot. */
+    public void startMatch(Alliance alliance, Pose start, int ballsLoaded) {
+        now.alliance = alliance;
+        hive.startMatch(alliance);
+        balls.setOnBoard(ballsLoaded);
+        position.startAt(start);
+    }
+
+    /** TeleOp calls this. It keeps everything the last program knew. Returns false if there was nothing to keep. */
+    public boolean carryOn() {
+        if (!MatchMemory.isFresh()) {
+            hive.startMatch(now.alliance);
+            return false;
+        }
+        now.alliance = MatchMemory.alliance;
+        hive.carryOn(MatchMemory.alliance, MatchMemory.hiveUp, MatchMemory.hiveWeight);
+        balls.setOnBoard(MatchMemory.ballsOnBoard);
+        if (MatchMemory.poseGood) position.keepGoing(MatchMemory.pose);
+        else position.forget(MatchMemory.whyLost);      // so the driver still sees why
+        return true;
+    }
+
+    /** Call every loop, so the next program knows the latest even if this one gets stopped early. */
+    public void saveForNextProgram(boolean isAuto) {
+        MatchMemory.alliance = now.alliance;
+        MatchMemory.pose = position.getPose();
+        MatchMemory.poseGood = position.isGood();
+        MatchMemory.whyLost = position.getWhyLost();
+        MatchMemory.ballsOnBoard = balls.getOnBoard();
+        MatchMemory.hiveUp = hive.getUp();
+        MatchMemory.hiveWeight = hive.getWeight();
+        MatchMemory.savedAtMillis = System.currentTimeMillis();
+        MatchMemory.fromAuto = isAuto;
+    }
+
+    public void setAlliance(Alliance alliance) {
+        if (alliance == now.alliance) return;       // or we'd forget which end of the hive is up
+        now.alliance = alliance;
+        hive.startMatch(alliance);
+    }
+
+    /**
+     * Every program calls this over and over during INIT. It reads the sensors, shows what's wrong, and lets you tell
+     * the turret where the front is. It never moves anything.
+     */
+    public void initTask(Gamepad gamepad, Telemetry telemetry) {
+        look();
+        // It has to be held, because A is also the shoot button, and a quick tap before the match would ruin the aim.
+        if (!gamepad.a || gamepad.start) sinceNotA.reset();
+        if (!turret.isMissing()) {
+            if (sinceNotA.seconds() > 1.0) turret.setFrontHere();
+            telemetry.addData("Turret", "%.0f degrees. If it's really facing FRONT, HOLD A for a second.", Math.toDegrees(turret.getAngle()));
+        }
+        showWarnings(telemetry);
+    }
+
+    /**
+     * Call it in start(), so a button pressed during INIT doesn't do anything after PLAY.
+     * (The SDK's resetEdgeDetection() counts a button that's still held down as a new press, and the robot would drive off.)
+     */
+    public static void forgetPresses(Gamepad pad) {
+        pad.aWasPressed();      // asking is what makes it forget
+        pad.bWasPressed();
+        pad.xWasPressed();
+        pad.yWasPressed();
+        pad.dpadUpWasPressed();
+        pad.dpadDownWasPressed();
+        pad.dpadLeftWasPressed();
+        pad.dpadRightWasPressed();
+        pad.leftBumperWasPressed();
+        pad.rightBumperWasPressed();
+        pad.leftStickButtonWasPressed();
+        pad.startWasPressed();
+    }
+
+    public void showWarnings(Telemetry telemetry) {
+        for (String warning : getWarnings()) telemetry.addLine("! " + warning);
+    }
+
+    // ------------------------------------------------------------------ 1. look
+
+    /** Read every sensor once, and work out what it means. Never moves anything. */
+    public void look() {
+        live.timer().loopStart();
+        double time = clock.seconds();
+        dt = time - lastTime;
+        lastTime = time;
+
+        // One message to each hub gets every encoder and speed. If a hub didn't answer, the SDK hands us
+        // zeros, and a turret that thinks it's at 0 would swing. So on that loop, change nothing.
+        hubsAnswered = true;
+        for (LynxModule hub : hubs) {
+            if (hub.getBulkData().isFake()) hubsAnswered = false;
+        }
+        // After a silence, the shooter has to know how long it was, or it thinks the wheel is still going the old speed.
+        sinceReading += dt;
+        double shooterDt = dt;
+        if (hubsAnswered) {
+            shooterDt = sinceReading;
+            sinceReading = 0;
+            sinceHubsAnswered.reset();
+            if (shooterDt > dt) Motor.hubCameBack();
+            if (hubDead && !turretWasBroken) turret.tryAgain();     // it only looked broken because its hub was gone
+            turretWasBroken = turret.isBroken();
+        }
+        // Silent for half a second means it's unplugged. Carry on with whatever is on the other hub.
+        hubDead = sinceHubsAnswered.seconds() > 0.5;
+        if (hubDead) hubsAnswered = true;
+        boolean feedingLately = sinceTransferRan.seconds() < 0.25;
+        if (transfer.getPower() > 0) sinceTransferRan.reset();
+
+        // The shooter goes first, because its math needs even timing. It reads the speed and sets the
+        // power in one go. Its target is 0 until a program asks for something, so nothing moves in INIT.
+        // The battery gets read more while shooting or picking up, because the voltage dips and we'd mistake it for a ball.
+        double wait = feedingLately ? 0 : intake.getState() == Intake.State.IN ? 0.03 : 0.1;
+        if (battery != null && sinceBattery.seconds() > wait) {
+            double volts = battery.getVoltage();
+            if (volts > 6) now.batteryVolts = volts;    // a hub that isn't answering says 0
+            sinceBattery.reset();
+        }
+        shotNow = false;
+        ballInNow = false;
+        if (hubsAnswered) {
+            shotNow = shooter.update(shooterDt, now.batteryVolts, feedingLately);
+            turret.look(dt);
+            // While we're feeding with the robot parked, balls moving from the intake to the transfer
+            // also slow the intake. Those were already counted, unless we thought we were out.
+            boolean ourOwn = shooting.isFeeding() && intakeAsk == Intake.Ask.OFF && balls.getOnBoard() > 0;
+            ballInNow = intake.checkForBall(dt, now.batteryVolts) && !ourOwn;
+        }
+        position.update(drive.getEffort(), drive.getExpectedMotion(position.getPose().heading));
+        balls.update(ballInNow, shotNow, isFeeding(), !shooter.getWheel().isEncoderDead());
+
+        tippedNow = false;
+        if (shotNow) {
+            now.lastShotTime = time;
+            tippedNow = hive.addShot();
+        }
+        readAmps();
+        fillSnapshot(time);
+        live.timer().did("read sensors");
+        aimTask();
+        live.timer().did("aim");
+    }
+
+    /** Nice to see in practice when something rubs or jams. Each reading costs 2 ms, so only now and then. */
+    private void readAmps() {
+        if (Settings.Switches.COMPETITION || isFeeding() || sinceAmps.seconds() < 0.25) return;
+        sinceAmps.reset();
+        readTransferNext = !readTransferNext;
+        if (readTransferNext) now.transferAmps = transfer.getAmps();
+        else now.shooterAmps = shooter.getWheel().getAmps();
+    }
+
+    /** Work out how to shoot from here. Falls back to the simple aim whenever the smart one can't do its job. */
+    private void aimTask() {
+        simpleAim.solve(now, plan);
+        plan.chance = Double.NaN;
+        boolean canBeSmart = Settings.Switches.SMART_AIM && now.poseGood && shooter.getWheel().isControllingSpeed();
+        noWayIn = canBeSmart && !smartAim.solve(now, plan, turret);
+        if (noWayIn) plan.confident = false;
+    }
+
+    /** Call after changing the numbers in AimSettings. Takes a moment, so not during a match. */
+    public void rebuildAim() {
+        smartAim.rebuild();
+    }
+
+    private void fillSnapshot(double time) {
+        now.time = time;
+        now.loopMs = dt * 1000;
+        now.hiveUp = hive.getUp();
+        now.pose = position.getPose();
+        now.motion = position.getMotion();
+        now.poseGood = position.isGood();
+
+        Flywheel wheel = shooter.getWheel();
+        now.wheelTargetRpm = wheel.getTarget();
+        now.wheelRpm = wheel.getRpm();
+        now.wheelRawRpm = wheel.getHubRpm();
+        now.shooterPower = wheel.getPower();
+        now.wheelReady = shooter.isReady();
+
+        now.turretTarget = turret.getTarget();
+        now.turretAngle = turret.getAngle();
+        now.turretRate = turret.getRate();
+        now.turretReady = turret.isReady();
+        now.hoodTarget = Settings.Names.HOOD_SERVO.isEmpty() ? Double.NaN : hoodPosition;
+
+        now.intakePower = intake.getPower();
+        now.intakeSpeed = intake.getSpeed();
+        now.intakeAmps = intake.getAmps();
+        now.transferPower = transfer.getPower();
+        now.transferSpeed = transfer.getSpeed();
+
+        now.ballsOnBoard = balls.getOnBoard();
+        now.ballsTakenIn = balls.getTakenIn();
+        now.shotsCounted = balls.getShots();
+    }
+
+    // ------------------------------------------------------------------ 2. ask
+
+    /** Drive with powers from the sticks, -1 to 1. */
+    public void drivePowers(double forward, double left, double turn) {
+        wantedMotion = null;
+        stickForward = forward;
+        stickLeft = left;
+        stickTurn = turn;
+    }
+
+    /** Drive at a real speed over the field. */
+    public void driveMotion(Motion motion) {
+        wantedMotion = motion;
+    }
+
+    /** Where it's driving itself right now. Null while the sticks drive. */
+    public Motion getWantedMotion() {
+        return wantedMotion;
+    }
+
+    /** Drive to a spot, or hold it. Returns true when we're there. */
+    public boolean driveTo(Pose spot, double topSpeed) {
+        driveMotion(GoTo.spot(spot, now.pose, now.motion, topSpeed));
+        return GoTo.isThere(spot, now.pose, now.motion);
+    }
+
+    /** Drive through a list of spots. Slows down only for the last one. Returns true at the end. */
+    public boolean driveThrough(PathFollower path, double topSpeed) {
+        driveMotion(path.next(now.pose, now.motion, topSpeed));
+        return path.isDone(now.pose, now.motion);
+    }
+
+    public void askIntake(Intake.Ask ask) {
+        intakeAsk = ask;
+    }
+
+    /** Spin up and turn the turret for this shot, but don't feed yet. */
+    public void aim(ShotPlan shot) {
+        wheelRpm = shot.wheelRpm;
+        hoodPosition = shot.hood;
+        turret.setTarget(shot.turretAngle, shot.turretRate);
+    }
+
+    /** Set only the wheel. The turret stays where it was asked to be. */
+    public void spin(double rpm) {
+        wheelRpm = rpm;
+    }
+
+    /** Aim and shoot. Call every loop while shooting. */
+    public void shoot(Shooting.Style style) {
+        if (now.poseGood) aim(plan);
+        else spin(plan.wheelRpm);       // we don't know where the hive is, so leave the turret where it is
+        shooting.update(style, isReadyToShoot(style), plan.confident && now.poseGood, isWorthTrying(),
+                now.poseGood ? plan.reason : "Position lost. Press Y for the backup shots",
+                shotNow, balls.isEmpty(), ballInNow, tippedNow && pauseForTip);
+    }
+
+    /** Get ready for a shot with fixed numbers instead of the aim. {wheel RPM, turret degrees, hood position} */
+    public void aimFixed(double[] shot) {
+        wheelRpm = shot[0] * (1 + Settings.Shooter.SPEED_TRIM);
+        hoodPosition = shot[2];
+        turret.setTarget(Math.toRadians(shot[1] + Settings.Turret.TRIM_DEGREES), 0);
+    }
+
+    /** Shoot with fixed numbers instead of the aim. For the backup spots. */
+    public void shootFixed(double[] shot) {
+        aimFixed(shot);
+        // If the turret can't turn that far (or at all), the driver has to turn the robot for the corner shots, so trust them.
+        boolean aimed = turret.isAsCloseAsItGets();
+        shooting.update(Shooting.Style.ALWAYS, shooter.isReady() && aimed, true, aimed, "",
+                shotNow, balls.isEmpty(), ballInNow, false);
+    }
+
+    public void stopShooting() {
+        shooting.stop();
+    }
+
+    /** Feed right now no matter what. For the driver's right trigger. */
+    public void setFeedAnyway(boolean on) {
+        feedAnyway = on;
+    }
+
+    private boolean isReadyToShoot(Shooting.Style style) {
+        // The smart aim already looked at the real wheel speed and turret angle to get this chance.
+        // The quick button settles for less, because waiting costs time too.
+        if (!Double.isNaN(plan.chance)) {
+            return plan.confident || (style == Shooting.Style.FAST && plan.chance >= AimSettings.quickFireChance);
+        }
+        return shooter.isReady() && turret.isReady();
+    }
+
+    /**
+     * Is there any point in shooting? Not perfect, but close: right side of the hive, turret nearly there, wheel
+     * nearly there. X gives up waiting for perfect after a while, but it never shoots at nothing.
+     */
+    private boolean isWorthTrying() {
+        double turretOff = Math.abs(turret.getTarget() - turret.getAngle()) + Math.abs(turret.getOutOfReach());
+        // When the wheel is too fast, always wait. It coasts down by itself, and until then every ball goes too far.
+        double speed = shooter.getWheel().getBestGuess();
+        boolean wheelClose = speed > 0.9 * now.wheelTargetRpm && speed < now.wheelTargetRpm + Settings.Shooter.READY_RPM;
+        return now.poseGood && !noWayIn && SimpleAim.isOnGoodSide(now) && turretOff < Math.toRadians(8) && wheelClose;
+    }
+
+    // ------------------------------------------------------------------ 3. act
+
+    /** Send everything to the motors. Only call this after START. */
+    public void act() {
+        live.timer().did("decide");
+        // Driving itself with a lost position means driving into something. Stop instead.
+        if (wantedMotion != null && !now.poseGood) wantedMotion = Motion.STOPPED;
+        if (wantedMotion != null) drive.setMotion(wantedMotion, now.pose.heading, now.batteryVolts);
+        else drive.setPowers(stickForward, stickLeft, stickTurn);
+
+        shooter.setTarget(wheelRpm);
+        shooter.setHood(hoodPosition);
+        if (!now.poseGood) turret.stopFollowing();
+        if (hubsAnswered) turret.act();
+        else turret.stop();         // it can't see where it is, so don't let it keep turning
+
+        boolean feeding = isFeeding();
+        if (feeding && !feedingBefore) {
+            sinceFeedStarted.reset();
+            shotsBeforeFeed = balls.getShots();
+            fullBeforeFeed = balls.isFull();
+        }
+        feedingBefore = feeding;
+
+        Intake.Ask ask = intakeAsk;
+        boolean alreadyPullingIn = ask == Intake.Ask.IN && !balls.isFull();
+        if (feeding && ask != Intake.Ask.OUT && !alreadyPullingIn) {
+            // The intake helps push balls up, but not until the first one is out. Otherwise it
+            // could grab a fifth ball while we still hold four, which is a foul.
+            boolean firstIsOut = balls.getShots() > shotsBeforeFeed
+                    || (!fullBeforeFeed && sinceFeedStarted.seconds() > Settings.Transfer.INTAKE_WAIT_SECONDS);
+            ask = firstIsOut ? Intake.Ask.ANYWAY : Intake.Ask.OFF;
+        }
+        intake.update(ask, balls.isFull());
+
+        if (feeding) transfer.setState(Transfer.State.FEED);
+        else if (intakeAsk == Intake.Ask.OUT) transfer.setState(Transfer.State.OUT);
+        else if (intake.getState() == Intake.State.IN) transfer.setState(Transfer.State.PICKUP);
+        else transfer.setState(Transfer.State.OFF);
+
+        live.timer().did("write motors");
+        live.update(now);
+    }
+
+    /** Everything that's wrong, for the Driver Station. */
+    public List<String> getWarnings() {
+        List<String> all = new ArrayList<>(problems);
+        if (hubDead) all.add("A hub stopped answering. Check its power and its cables.");
+        if (!Settings.Position.CHECKED && !position.isMissing()) {
+            all.add("The robot won't use its position until you do parts 1 and 2 of \"5 Position Check\".");
+        }
+        if (!turret.getFrontProblem().isEmpty()) all.add(turret.getFrontProblem());
+        if (Settings.Position.CHECKED && !position.isMissing() && Settings.Position.FORWARD_POD_LEFT_MM == 0
+                && Settings.Position.SIDEWAYS_POD_FORWARD_MM == 0) {
+            all.add("Do part 3 of \"5 Position Check\". Until then, the position can be off by many inches after the robot turns.");
+        }
+        if (turret.isBroken()) all.add("The turret isn't moving, or its encoder stopped or started over. It's off, and the whole robot turns to aim.");
+        if (shooter.getWheel().isEncoderDead()) all.add("The shooter's encoder isn't moving. Using plain power, and shots aren't counted.");
+        if (position.getJumps() > 0) all.add("The Pinpoint lost its place (" + position.getJumps() + " so far). Check its wire.");
+        if (!live.problem().isEmpty()) all.add(live.problem());
+        if (!Measured.getProblem().isEmpty()) all.add(Measured.getProblem());
+        String off = switches.whatsOff();
+        if (!off.isEmpty()) all.add("Turned off: " + off);
+        return all;
+    }
+
+    /** Everything off, right now. */
+    public void stop() {
+        drivePowers(0, 0, 0);
+        stopShooting();
+        setFeedAnyway(false);
+        askIntake(Intake.Ask.OFF);
+        spin(0);
+        drive.stop();
+        intake.stop();
+        transfer.setState(Transfer.State.OFF);
+        turret.stop();
+        shooter.setTarget(0);
+        shooter.update(0.01, now.batteryVolts, false);
+        live.stop();
+    }
+
+    public boolean isFeeding() {
+        return feedAnyway || shooting.isFeeding();
+    }
+
+    /** True on the one loop where a shot was noticed. */
+    public boolean didShoot() {
+        return shotNow;
+    }
+
+    /** True on the one loop where a shot should have tipped the hive. */
+    public boolean didTip() {
+        return tippedNow;
+    }
+
+    public double getDt() {
+        return dt;
+    }
+
+    /** The hive's other end is up now. */
+    public void setHiveUp(HiveSide up) {
+        hive.setUp(up);
+        now.hiveUp = up;
+    }
+}
