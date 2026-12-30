@@ -129,6 +129,7 @@ abstract class OneBall extends OpMode {
     private double stoppedAt;
     private double feltAt;
     private int outNow;
+    private boolean blind;          // the program stood still in the middle of a push. A ball may have left, and nobody felt it
     private double mostMissing;     // also when it was too little for a ball
     private double wheelBefore;
     private double lowestWheel;
@@ -272,7 +273,7 @@ abstract class OneBall extends OpMode {
                 boolean fast = sinceNotReady.seconds() > 1.5 || (inStep.seconds() > 4 && close);
                 if (fast && sinceGhost.seconds() > 1.5) goTo(Step.SEAT);
                 else if (inStep.seconds() > (close ? 10 : 6)) {
-                    finish(String.format(Locale.US, close ? "The wheel doesn't hold %.0f RPM steadily. Does it rub on something? Run 2 Shooter Tuner."
+                    finish(String.format(Locale.US, close ? "The wheel doesn't hold %.0f RPM steadily. Does it rub on something, or is the power wire of one wheel motor out? Run 2 Shooter Tuner."
                             : "The wheel only got to %.0f RPM. Run 2 Shooter Tuner.", robot.now.wheelRpm));
                 }
                 break;
@@ -366,7 +367,7 @@ abstract class OneBall extends OpMode {
             if (gamepad1.left_bumper) goTo(Step.OUT);
             else if (a) countDown();
             else if (r1 && step == Step.PICK_UP) goTo(Step.IDLE);
-            else if (r1 && loaded > 0) {
+            else if (r1 && loaded > 0 && robot.balls.getOnBoard() > 0) {
                 // It would push them right through the closed trigger.
                 why = "Balls are still in it. Cross (A) shoots them, or hold L1 until they're all out. Then R1.";
                 telemetry.speak("Balls are still in it.");
@@ -451,7 +452,7 @@ abstract class OneBall extends OpMode {
     private void countDown() {
         loaded = robot.balls.getOnBoard();
         left = loaded;          // if it thinks it's empty, SEAT finds out
-        unsure = loaded == 0;
+        unsure = loaded < 4;    // the fourth one may just be rolling in
         tapped = wantAll = retrying = false;
         waitingToWrite = false;
         slipped = nothings = outThisRound = 0;
@@ -595,6 +596,7 @@ abstract class OneBall extends OpMode {
         number = Math.max(0, Math.min(3, 4 - left));        // ball 1 has three behind it, ball 4 has none
         tries = 0;
         outNow = 0;
+        blind = false;
         feltAt = Double.NaN;
         mostMissing = 0;
         wheelBefore = lowestWheel = robot.now.wheelRpm;
@@ -629,6 +631,15 @@ abstract class OneBall extends OpMode {
     private void push() {
         mostAmps = Math.max(mostAmps, robot.now.transferAmps);
         lowestVolts = Math.min(lowestVolts, robot.now.batteryVolts);
+        if (outNow == 0 && !withIntake && robot.getDt() > 0.2 && inStep.seconds() > 0.2) {
+            blind = true;                       // don't push again, or the next one goes too. Pull back and look first
+            stoppedAt = robot.now.time;
+            ticksAtFelt = robot.transfer.getTicks();
+            windBack = true;
+            free(Step.LOOK);
+            move(0, -1, true);
+            return;
+        }
         if (outNow > 0) {
             // It's out. Turn around right now, before the next one gets there.
             stoppedAt = robot.now.time;
@@ -651,7 +662,13 @@ abstract class OneBall extends OpMode {
                 free(Step.LOOK);
             } else finishBall();
         } else if (inStep.seconds() > 0.3) {
-            if (tries >= TRIES) finishBall();
+            if (blind) {                        // most likely one went out. SEAT finds out if it's still there
+                outNow = 1;
+                unsure = true;
+                feltAt = stoppedAt;
+                countShot(feltAt);
+                finishBall();
+            } else if (tries >= TRIES) finishBall();
             else if (left == 1 && !unsure) startTry();
             else {
                 retrying = true;
@@ -665,7 +682,7 @@ abstract class OneBall extends OpMode {
     private void finishBall() {
         int n = number;
         if (outNow > 0) mostMissing = Math.max(mostMissing, feeler.getMost());
-        if (outNow == 1 && feeler.getMost() > feeler.getTwoBalls(withIntake)) {
+        if (outNow == 1 && !blind && feeler.getMost() > feeler.getTwoBalls(withIntake)) {
             outNow = 2;
             unsure = true;                  // or it was one hard ball
             countShot(feltAt + 0.07);       // that's how close together two balls leave
@@ -674,8 +691,9 @@ abstract class OneBall extends OpMode {
         if (outNow == 1) {
             resultNow = "one";
             singles++;
-            good[n]++;
-            if (tries > 1) {
+            if (!blind) good[n]++;
+            if (blind) reasonNow = "The program stood still for a moment, so nobody felt it.";
+            else if (tries > 1) {
                 reasonNow = "It took " + tries + " tries.";
                 if (longest[n] < LONGEST_PUSH) longest[n] += 0.03;
             }
@@ -719,7 +737,9 @@ abstract class OneBall extends OpMode {
 
     private void watchTheWheel(boolean spinning) {
         lowestWheel = Math.min(lowestWheel, robot.now.wheelRpm);
-        boolean watching = spinning && (step != Step.SPIN_UP || sinceNotReady.seconds() > 0.1);
+        // A wheel that's always a bit too slow is never "ready". Watch it too, or it would go on and feel balls that aren't there.
+        boolean almost = inStep.seconds() > 2.5 && robot.now.wheelRpm > 0.95 * rpm;
+        boolean watching = spinning && (step != Step.SPIN_UP || sinceNotReady.seconds() > 0.1 || almost);
         double lost = robot.shooter.getWheel().getLostRpm();
         boolean felt = feeler.update(robot.now.time, lost, rpm - robot.now.wheelRawRpm, watching);
         // All at once they come out right behind each other. Then count them the way TeleOp does.
@@ -735,6 +755,7 @@ abstract class OneBall extends OpMode {
             countShot(robot.now.time);
             boolean ourShot = step == Step.PUSH || step == Step.LOOK || step == Step.BACK || step == Step.OPEN || (step == Step.FREE && afterFree == Step.LOOK);
             if (ourShot) {
+                blind = false;
                 if (outNow == 0) {
                     feltAt = robot.now.time;
                     ticksAtFelt = robot.transfer.getTicks();
@@ -763,6 +784,7 @@ abstract class OneBall extends OpMode {
         left = Math.max(0, left - 1);
         allAlone = false;
         slipped++;
+        unsure = true;          // or it was only a bump
         gentle = Math.max(0.5, gentle * 0.75);
         reasonNow += " One more got past the closed trigger while it was reloading.";
         write(String.format(Locale.US, "# %.2f: one slipped out during %s", robot.now.time, step));
@@ -851,7 +873,8 @@ abstract class OneBall extends OpMode {
     private void stop(String reason) {
         if (step == Step.STOPPED) return;
         writeBall();
-        why = reason;
+        why = finishing ? why + " " + reason : reason;      // why it was finishing may not have been on the screen yet
+        finishing = false;                                  // or no button would work anymore
         lastResult = "";
         write(String.format(Locale.US, "# %.2f: %s", robot.now.time, reason));
         if (!reason.equals("Stopped.")) telemetry.speak(reason.startsWith("THE TRIGGER") ? "The trigger did not hold." : "Stopped.");

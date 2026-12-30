@@ -37,7 +37,7 @@ public final class TurretServos {
     /** If the wires say nothing for this long, their hub is gone for a moment. The servos may keep turning until it's back. */
     private static final double QUIET_SECONDS = 0.2;
     /** When a hub freezes, the servos keep turning. So never go so fast toward an end that this many seconds of it could reach the chain. */
-    private static final double FROZEN_SECONDS = 0.5;
+    private static final double FROZEN_SECONDS = 0.65;
     /** Before the first push a hand can turn the turret. If the wires say nothing for this long, one could have, and we didn't see it. */
     private static final double HAND_SECONDS = 1;
     /** The cable reaches the chain a bit more than this many degrees after our own two ends. */

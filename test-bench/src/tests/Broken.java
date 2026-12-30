@@ -184,10 +184,27 @@ public final class Broken {
         scenes.put("Pinpoint off for a second", () -> {
             for (int plan = 2; plan < 4; plan++) autos("Pinpoint off for 1 s in Auto plan " + plan, plan, new double[]{0.3, 1.5, 3, 4, 5, 7, 9}, 2, at -> t -> fault(t > at && t < at + 1));
             for (int kind = 0; kind < 3; kind++) {
-                teleOp(6, true, kind == 1 ? -25 : -45, kind == 1 ? -60 : -30, 40, 4, null); double t0 = m.time(); if (kind == 0) pressA(); else if (kind == 1) pressX(); else clickPark();
-                run(7, t -> fault(t > t0 + 0.4 && t < t0 + 1.4));
-                check("Pinpoint off for 1 s in TeleOp, during " + new String[]{"A: shoots all four", "X: shoots all four", "park: still parks"}[kind], (kind == 2 ? isParked() : p.shot == 4 && p.hits >= 2) && isSafe(), score() + danger());       // all four go in 0.4 seconds, so they all go while it is off
+                // one try is mostly luck, because the hive moves when three are in it
+                int tries = kind == 2 ? 1 : 6, in = 0; boolean all = true; String bad = "";
+                for (int seed = 6; seed < 6 + tries; seed++) {
+                    teleOp(seed, true, kind == 1 ? -25 : -45, kind == 1 ? -60 : -30, 40, 4, null); double t0 = m.time(); if (kind == 0) pressA(); else if (kind == 1) pressX(); else clickPark();
+                    run(7, t -> fault(t > t0 + 0.4 && t < t0 + 1.4));
+                    boolean good = (kind == 2 ? isParked() : p.shot == 4) && isSafe(); all &= good; in += p.hits; if (!good) bad += "; try " + seed + ": " + score() + danger();
+                }
+                check("Pinpoint off for 1 s in TeleOp, during " + new String[]{"A: shoots all four", "X: shoots all four", "park: still parks"}[kind], all && (kind == 2 || in >= 2 * tries), f("%d of %d in", in, kind == 2 ? 0 : 4 * tries) + bad);
             }
+        });
+        scenes.put("Counted four, but only one is left", () -> {
+            // It sits low between the rollers, so the transfer alone can't reach it. Then it has to back up. With nothing in it, the extra volts
+            // for a burst make this wheel too fast, and then it stopped and started over before it ever backed up.
+            int out = 0; double slowest = 0; String bad = "";
+            for (int seed = 0; seed < 10; seed++) {
+                teleOp(80 + seed, true, -40, -45, 60, 4, () -> Settings.Shooter.BURST_VOLTS = 3); p.onBoard = 1; p.chain.clear(); p.chain.add(new double[]{12 + 0.3 * seed, 0}); run(1, null);
+                double t0 = m.time(); double[] at = {99}; pressA(); run(8, t -> { if (p.shot == 1 && at[0] == 99) at[0] = t - t0; });
+                if (p.shot == 1 && isSafe()) { out++; slowest = Math.max(slowest, at[0]); } else bad += "; try " + seed + ": " + p.onBoard + " on board, " + score() + danger();
+            }
+            // (One of these spots is right at the edge of the pretend intake, where the ball bounces forever.)
+            check("Counted four, but only one is left, low between the rollers: it still gets it out", out >= 9 && slowest < 5.5, f("%d of 10, the slowest after %.1f s", out, slowest) + bad);
         });
         scenes.put("Pinpoint jumps", () -> {
             boolean[] done = {false};

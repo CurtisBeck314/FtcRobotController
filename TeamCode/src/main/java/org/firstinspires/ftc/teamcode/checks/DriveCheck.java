@@ -66,7 +66,7 @@ public class DriveCheck extends OpMode {
         boolean a = gamepad1.a && !gamepad1.start;                 // START + A is for connecting a gamepad
         // Not poseGood, because a pod that counts backward does no harm here. It notices that by itself.
         if (a && moving && !robot.position.isWorking()) {
-            stopEarly("Stopped. The Pinpoint says " + robot.position.getPinpointStatus() + "\nX is the forward pod's wire, Y is the other pod's. Is the robot on the floor?");
+            stopEarly("Stopped. " + robot.position.getProblem() + " Is the robot on the floor?");
         }
         if (!a || way == 3) {
             if (moving && way < 3) letGo = true;
@@ -197,7 +197,7 @@ public class DriveCheck extends OpMode {
     private void show() {
         if (way < 3) telemetry.addLine("HOLD A. Let go to stop.   " + Way.values()[way] + "  " + step);
         if (letGo) telemetry.addLine("If it moved, PUT IT BACK where it started before you hold A again.");
-        if (!robot.position.isWorking()) telemetry.addLine("The position isn't working. The Pinpoint says " + robot.position.getPinpointStatus());
+        if (result.isEmpty() && !robot.position.isWorking()) telemetry.addLine("The position isn't working. " + robot.position.getProblem());
         if (!result.isEmpty()) telemetry.addLine(result);
         telemetry.addData("Speed", "%.0f in/s forward and sideways, %.1f rad/s turning", robot.now.motion.speed(), robot.now.motion.turn);
         robot.showWarnings(telemetry);

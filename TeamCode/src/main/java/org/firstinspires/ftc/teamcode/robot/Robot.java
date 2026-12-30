@@ -74,6 +74,7 @@ public final class Robot {
 
     private double dt;
     private double lastTime;
+    private double lastReadAt;              // when the hubs answered, not when the loop started
     private final ElapsedTime sinceHubsAnswered = new ElapsedTime();
     private final ElapsedTime sinceAmps = new ElapsedTime();
     private final SwitchMenu switches = new SwitchMenu();
@@ -248,6 +249,7 @@ public final class Robot {
             // The same message also has the analog sockets, so the turret's position wires cost no extra time.
             for (int i = 0; i < 4; i++) analogVolts[(hub.isParent() ? 0 : 4) + i] = data.isFake() ? Double.NaN : data.getAnalogInputVoltage(i);
         }
+        double readAt = clock.seconds();
         // After a silence, the shooter has to know how long it was, or it thinks the wheel is still going the old speed.
         sinceReading += dt;
         double shooterDt = dt;
@@ -283,7 +285,10 @@ public final class Robot {
         int cameIn = 0;
         if (hubsAnswered) {
             // (A dead hub says 0 for everything, and that would look like shots.)
-            shotNow = shooter.update(shooterDt, now.batteryVolts, feedingLately && !hubDead && !byHand, !byHand || !handTrigger);
+            // A slow answer makes this loop's numbers newer than its start. Count from answer to answer, or the wheel seems to lose speed.
+            double wheelDt = readAt - lastReadAt;
+            lastReadAt = readAt;
+            shotNow = shooter.update(wheelDt, now.batteryVolts, feedingLately && !hubDead && !byHand, !byHand || !handTrigger);
             // While we're feeding with the robot parked, balls moving from the intake to the transfer
             // also slow the intake. Those were already counted, unless we thought we were out.
             boolean ourOwn = shooting.isFeeding() && intakeAsk == Intake.Ask.OFF && balls.getOnBoard() > 0;
@@ -579,8 +584,9 @@ public final class Robot {
                 ask = pushing ? Intake.Ask.PUSH : Intake.Ask.OFF;
             }
             // From now on the balls come close together, so the wheel gets a little extra push. With four, we know when the next one comes.
-            // With less, the first one can take a while, so it starts when we feel that one.
-            boolean startsNow = pushing && !pushingBefore && fullBeforeFeed;
+            // With less, or when we haven't felt the first one, it starts with the next one that we feel. Or the wheel gets too fast for nothing.
+            boolean firstIsOut = balls.getShots() > shotsBeforeFeed || shooter.getWheel().isEncoderDead();
+            boolean startsNow = pushing && !pushingBefore && fullBeforeFeed && firstIsOut;
             if (Settings.Transfer.FULL_PUSH && pushing && (startsNow || shotNow) && balls.getOnBoard() > 0) {
                 shooter.getWheel().ballsAreComing(startsNow ? Settings.Shooter.BURST_FROM : 0);
             }

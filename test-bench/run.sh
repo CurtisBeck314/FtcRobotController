@@ -1,5 +1,5 @@
 #!/bin/bash
-# Tests everything on the pretend robot. Takes about three minutes. Every line should say PASS.
+# Tests everything on the pretend robot. Takes about four minutes. Every line should say PASS.
 # Everything runs three times: with the turret standing still, with our servo turning it ("turret servos"), and as if it had a
 # motor ("turret").
 cd "$(dirname "$0")"; OUT=$(mktemp -d)
@@ -18,6 +18,25 @@ for what in normal circle stop again triangle; do for slow in 0 18; do for wire 
   running; ./java.sh -Dslow=$slow -Dwire=$wire tests.Rounds $what 8 1.6 > $OUT/tele-rounds-$what-$slow-$wire 2>&1 &
 done; done; done
 running; ./java.sh tests.Trig > $OUT/tele-trig 2>&1 &
+# One Ball while one thing goes wrong: the hub or the program stands still, a wire is loose or out, the wheel rubs, somebody is too quick
+i=0; while read line; do i=$((i + 1)); running; ./java.sh $line > $OUT/tele-fault$i 2>&1 & done <<END
+-Dslow=18 -Din=PUSH -Dkind=gap tests.Faults anywhere 8 1.6 0.3
+-Dslow=18 -Din=PUSH -Dkind=quiet tests.Faults anywhere 8 1.6 0.3
+-Dslow=18 tests.Faults anywhere 8 1.6 0.4
+-Dslow=18 tests.Faults early 8 1.6 0.1
+tests.Faults lastcircle 3
+tests.Faults loose 8 1.6 0.6
+tests.Faults once 8 1.6 0.05
+tests.Faults waiting 12 1.6 0.05
+-Dslow=18 tests.Faults onemotor 3 1.6 1
+-Dslow=18 tests.Faults rub 3 1.6 0.07
+tests.FilmStops
+tests.TurretLater gear
+tests.TurretLater cross
+tests.TurretLater again
+tests.TurretLater left
+tests.TurretLater stall
+END
 for what in fast hits A quiet jump; do running; ./java.sh tests.Unsure $what > $OUT/tele-unsure-$what 2>&1 & done
 for side in red blue; do for plan in 0 1 2 3 4; do for when in first second; do
   running; ./java.sh tests.Try $side $plan $when > $OUT/auto-$side-$plan-$when 2>&1 &

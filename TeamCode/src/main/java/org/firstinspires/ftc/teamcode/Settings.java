@@ -302,8 +302,8 @@ public final class Settings {
         /**
          * The intake pushes balls 2, 3 and 4 up right behind each other, and the wheel can't get all its speed back in between. We only
          * feel that when it's too late. So it gets this many volts extra ahead of time: from BURST_FROM seconds after the intake
-         * starts to push, for BURST_FOR seconds. (With less than four, it starts when we feel the first one.) 0 turns it off, and more
-         * than 1.5 makes the wheel too fast when a ball is late.
+         * starts to push, for BURST_FOR seconds. (With less than four, or when we didn't feel the first one, it starts with the next
+         * one that we feel.) 0 turns it off, and more than 1.5 makes the wheel too fast when a ball is late.
          * GUESS. On the pretend robot 96 of 100 balls go in with it, and 86 without. Film real bursts to find out: how long after the
          * intake starts does ball 2 leave? BURST_FROM is that, minus 0.05. (While nobody knows, 1.25 and 0.15 are about as good.)
          */

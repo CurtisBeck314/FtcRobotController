@@ -199,7 +199,7 @@ public class MainTeleOp extends OpMode {
         if (push < 0.15) sticksReleased = true;
         boolean takeBack = push > Settings.Drive.TAKE_BACK && (sticksReleased || inMode.seconds() > 1.0);
         // Also when it can't drive because it doesn't know where it is. Or it would drive off by itself as soon as it knows again.
-        boolean waiting = !robot.now.poseGood && (mode == Mode.QUICK || mode == Mode.HOLD || mode == Mode.PARK);
+        boolean waiting = Settings.Switches.AUTO_DRIVE && !robot.now.poseGood && (mode == Mode.QUICK || mode == Mode.HOLD || mode == Mode.PARK);
         if ((isRobotDriving() || waiting) && takeBack) setMode(Mode.DRIVE);
 
         // Out of balls: give control back. MOVING stays on, because you're picking up more.

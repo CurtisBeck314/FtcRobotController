@@ -278,6 +278,11 @@ public class TuneShots extends OpMode {
                     + "Then press STOP and start over, that's faster. If not, shoot a few more.";
             return;
         }
+        if (in == tuner.shots()) {
+            result = "NOT SAVED. All " + in + " went in? It misses on purpose, so a few always miss. Say what each ball really did. "
+                    + "If they really all went in, shoot a few more. If not, press STOP and start over.";
+            return;
+        }
         for (int k = 0; k < 2; k++) {
             // All of them SHORT, even though it shot harder every time? Then they probably went long.
             int most = Math.max(saws[k][ShotTuner.Saw.LONG.ordinal()], saws[k][ShotTuner.Saw.SHORT.ordinal()]);
@@ -362,7 +367,7 @@ public class TuneShots extends OpMode {
             default:
                 telemetry.addLine(step + "   B = stop");
         }
-        if (stopped && step == Step.SET_UP) telemetry.addLine("Stopped. Press A to go on.");
+        if (stopped) telemetry.addLine(step == Step.ASK ? "Stopped. First say what that ball did, with the D-pad. Then A goes on." : "Stopped. Press A to go on.");
         if (!result.isEmpty()) telemetry.addLine(result);
         telemetry.addData("Wheel", "%.0f of %.0f RPM", robot.now.wheelRpm, robot.now.wheelTargetRpm);
         if (!robot.turret.canTurn()) telemetry.addLine("Do they all miss to the same side? Turn the turret a tiny bit by hand, and press D-pad left for those balls.");

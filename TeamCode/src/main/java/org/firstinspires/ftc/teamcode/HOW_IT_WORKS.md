@@ -99,14 +99,14 @@ The test programs save their answers on the robot in `/sdcard/FIRST/biobuzz/meas
 
 Run them in this order: 1 Motor Check, 2 Shooter Tuner, 4 Count Intake, 5 Position Check, 6 Drive Check, 8 Shot Tuner. 3 Count Shots can wait, and 7 Turret Check is only for a turret with a motor, which we don't have. 6 Drive Check also works before 5 Position Check.
 
-When something went wrong, they say NOT GOOD or NOT SAVED and why, and the old number stays or that part stays off. For example, 5 Position Check notices when the robot was driven backward or to its right, and 8 Shot Tuner notices when "long" and "short" got mixed up. Only one number wrong? Just do that test again.
+When something went wrong, they say NOT GOOD or NOT SAVED and why, and the old number stays or that part stays off. For example, 5 Position Check notices when the robot was driven the wrong way, pushed by hand, or turned after you pressed A. 8 Shot Tuner notices when "long" and "short" got mixed up, or when every ball was called "in". Only one number wrong? Just do that test again.
 
 These don't have a number:
 
 | Program | What it's for |
 |---|---|
 | Trigger Setup | Moves the trigger with the D-pad and saves its two ends. No other motor turns |
-| One Ball | One tap of cross (A) is exactly one ball. Triangle (Y) is all of them. One Ball Tuner does the same by itself, until it worked five rounds in a row. After STOP, triangle or two balls at once it can't be sure how many are left, so it feels for one more before it says empty |
+| One Ball | One tap of cross (A) is exactly one ball. Triangle (Y) is all of them. One Ball Tuner does the same by itself, until it worked five rounds in a row. After STOP, triangle, two balls at once, or a start with fewer than four, it can't be sure how many are left, so it feels for one more before it says empty |
 | Turret Tune | You move the turret by hand from end to end twice, and press cross (A) every time it's straight. After triangle (Y) it turns by itself, measures everything and saves it. Then TeleOp and Auto aim with the turret |
 | Film Shots | Shoots for a phone video, by itself: four balls at 2000, 2250, 2500 and 2750 RPM one by one, then four at once at 3000 and 2500. It says the speed out loud and remembers the round |
 | Feed Study, Burst Study | Older ones, to find out how to get all four balls out. Not needed any more |

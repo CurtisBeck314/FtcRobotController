@@ -52,7 +52,9 @@ public class PositionCheck extends OpMode {
     private double mostX, leastX, mostY, leastY;
     private boolean forwardGood;
     private boolean leftGood;
-    private double drove;                   // which way the sticks sent it. Less than 0 is the wrong way for this part
+    private double drove;                   // how many inches the sticks sent it the right way. Less than 0 is the wrong way for this part
+    private boolean pushed;                 // somebody used the stick since A
+    private String before = "";             // what the screen said before that A
 
     @Override
     public void init() {
@@ -96,9 +98,16 @@ public class PositionCheck extends OpMode {
             spinPart(pose);
         } else {
             if (part == Part.DRIFT) drift.add(robot.now.time, new Pose(pose.x, pose.y, totalHeading));
-            if (part == Part.FORWARD) drove += Sticks.forward(gamepad1) * robot.getDt();
-            if (part == Part.LEFT) drove += Sticks.left(gamepad1) * robot.getDt();
-            if (a) finish(pose);
+            double stick = part == Part.FORWARD ? Sticks.forward(gamepad1) : part == Part.LEFT ? Sticks.left(gamepad1) : 0;
+            if (Math.abs(stick) > 0.1) drove += Math.signum(stick) * robot.now.motion.speed() * robot.getDt();
+            pushed |= Math.abs(Sticks.forward(gamepad1)) + Math.abs(Sticks.left(gamepad1)) > 0.2;
+            boolean still = (part == Part.FORWARD || part == Part.LEFT) && !pushed && pose.distanceTo(start) < 1;
+            if (a && !still) {
+                finish(pose);
+            } else if (a && sinceStart.seconds() > 1) {         // they pressed A twice, and that hid the last result
+                running = false;
+                result = before.isEmpty() ? "It didn't move. Press A, then drive it with the stick." : before;
+            }
         }
 
         if (running && part == Part.SPIN) robot.drivePowers(0, 0, SPIN_POWER);
@@ -114,12 +123,15 @@ public class PositionCheck extends OpMode {
             result = "Do parts 1 and 2 first, until both say GOOD.";
             return;
         }
+        position.moveTo(pose);              // if it got lost in the last try, it works again now
         running = true;
+        before = result;
         result = "";
         start = pose;
         headingAtStart = totalHeading;
         sinceStart.reset();
         drove = 0;
+        pushed = false;
         spin = new OdometryCheck.Spin();
         mostX = leastX = pose.x;
         mostY = leastY = pose.y;
@@ -154,9 +166,13 @@ public class PositionCheck extends OpMode {
     private void checkPod(String way, double right, double wrong, String setting, boolean reversedNow) {
         String no = "";
         if (!position.isWorking()) {
-            no = "The Pinpoint says " + position.getPinpointStatus() + "\nX is the forward pod's wire, Y is the other pod's. Push it in.";
-        } else if (drove < -0.1) {      // or the good pod would get flipped, and every program would drive the wrong way
+            no = position.getProblem();
+        } else if (Math.abs(totalHeading - headingAtStart) > Math.toRadians(45)) {
+            no = "The robot turned on the way. Turn it the way it should go first, and press A after that.";
+        } else if (drove < -3) {      // or the good pod would get flipped, and every program would drive the wrong way
             no = part == Part.FORWARD ? "You drove it BACKWARD. Its front is the intake." : "You drove it to its RIGHT. Its left is on your left when you stand behind it.";
+        } else if (drove < 3 && Math.abs(right) + Math.abs(wrong) > 6) {
+            no = "It moved, but not with the stick. Don't push it by hand, because then I can't tell which way it went.";
         } else if (right >= 6 && (right < 18 || right > 30)) {
             no = String.format(java.util.Locale.US, "It saw %.1f inches, and it should be about 24. Did it really go 24? Then that pod slips, or FOUR_BAR_PODS is wrong.", right);
         }
@@ -266,10 +282,10 @@ public class PositionCheck extends OpMode {
         String what = "";
         switch (part) {
             case FORWARD:
-                what = running ? "Move it straight FORWARD exactly 24 inches, then press A." : "Press A, then move the robot straight forward 24 inches.";
+                what = running ? "Drive it straight FORWARD exactly 24 inches with the stick, then press A." : "Press A, then drive the robot straight forward 24 inches with the stick.";
                 break;
             case LEFT:
-                what = running ? "Move it straight to ITS OWN LEFT exactly 24 inches (your left when you stand behind it), then press A." : "Press A, then move the robot straight to its own left 24 inches.";
+                what = running ? "Drive it straight to ITS OWN LEFT exactly 24 inches with the stick (your left when you stand behind it), then press A." : "Press A, then drive the robot straight to its own left 24 inches with the stick.";
                 break;
             case SPIN:
                 what = running ? "Keep holding A." : "THE ROBOT WILL SPIN. Hold A until it stops.";

@@ -43,6 +43,7 @@ public final class Transfer {
     private boolean reloading;
     private final ElapsedTime sinceStart = new ElapsedTime();
     private int hardLoops;
+    private boolean wireLoose;              // its wire comes and goes, so don't believe it anymore
 
     public Transfer(HardwareMap hardwareMap, List<String> problems) {
         motor = new Motor(hardwareMap, Settings.Names.TRANSFER, Settings.Names.TRANSFER_REVERSED, false, problems);
@@ -90,7 +91,7 @@ public final class Transfer {
     private boolean isPushingHard() {
         if (sinceStart.seconds() < 0.1) return false;       // every motor pulls a lot while it starts
         hardLoops = amps > 4.5 ? hardLoops + 1 : 0;
-        boolean stopped = encoderWorks && Math.abs(speed) < 0.25 * fastest;
+        boolean stopped = encoderWorks && Math.abs(speed) < 0.25 * fastest && amps > 3.3;       // with less it's turning, and the wire is loose
         return amps > Settings.Transfer.STUCK_AMPS || hardLoops >= 2 || stopped;
     }
 
@@ -100,10 +101,11 @@ public final class Transfer {
         sinceLook.reset();
         if (!Double.isNaN(ticks) && seconds > 0.004) speed = (now - ticks) / seconds;
         if (now != ticks || motor.getPower() == 0) sinceTurned.reset();
-        else if (sinceTurned.seconds() > 0.25) encoderWorks = false;        // its wire fell out, or it's stuck. If it turns again we'll see
+        else if (sinceTurned.seconds() > 0.25) wireLoose = true;        // or it's stuck, but One Ball works without it too
         ticks = now;
-        if (state == State.OFF || Math.abs(speed) < 200) return;
-        encoderWorks = true;
+        if (wireLoose) encoderWorks = false;
+        if (state == State.OFF || Math.abs(speed) < 200 || Math.abs(speed) > 5000) return;      // it never gets over 3100. More is a hub that was late
+        encoderWorks = !wireLoose;
         fastest += Math.max(0, Math.abs(speed) - fastest) * 0.3;
     }
 

@@ -132,11 +132,11 @@ public final class Position {
         sinceUpdate.reset();
         // Goes back to 0 with every good reading. A turn is a lot harder to guess than a straight line, so it counts extra.
         if (driveEffort > 0.1) droveBlind += seconds * (1 + Math.max(Math.abs(motion.turn), Math.abs(expected.turn)));
-        // Reading the Pinpoint takes about 5 ms, the slowest thing we do. So we read it every other
-        // loop, and in between we work out where we must be from how fast we were going.
-        boolean canSkip = Settings.Position.READ_EVERY_OTHER_LOOP && !resetting && waitingToSet == null && isWorking();
-        skippedLast = canSkip && !skippedLast;
         double quiet = sinceGoodReading.seconds();
+        // Reading the Pinpoint takes about 5 ms, the slowest thing we do. So we read it every other
+        // loop, and in between we work out where we must be from how fast we were going. (Not in slow loops, or it would be mostly guessing.)
+        boolean canSkip = Settings.Position.READ_EVERY_OTHER_LOOP && !resetting && waitingToSet == null && isWorking() && quiet < 0.04;
+        skippedLast = canSkip && !skippedLast;
         if (quiet > 0.04) {
             // The robot takes about a fifth of a second to do what the wheels ask.
             double mix = Math.min(1, seconds / 0.2);
@@ -163,6 +163,7 @@ public final class Position {
             resetting = false;
         }
         if (waitingToSet != null) {
+            setUp();                    // its plug may have been out in INIT, and then it never heard our numbers
             pinpoint.setPosition(new Pose2D(DistanceUnit.INCH, waitingToSet.x, waitingToSet.y,
                     AngleUnit.RADIANS, waitingToSet.heading));
             waitingToSet = null;
@@ -257,9 +258,11 @@ public final class Position {
         return status;
     }
 
-    /** Only what the Pinpoint says about itself. */
-    public String getPinpointStatus() {
-        return frozen ? "that its numbers aren't moving." : status;
+    /** Why isWorking() says no, and what to do about it. For the checks. */
+    public String getProblem() {
+        if (frozen) return "Wheels are pushing but the numbers aren't moving. Check the pods.";
+        if (status.equals("READY")) return placed ? "The Pinpoint didn't answer for a moment. Check its wire." : whyLost;
+        return "The Pinpoint says " + status + "\nX is the forward pod's wire, Y is the other pod's. Push it in.";
     }
 
     /** How many times it lost its place in the middle of a program. More than 0 means a loose wire. */

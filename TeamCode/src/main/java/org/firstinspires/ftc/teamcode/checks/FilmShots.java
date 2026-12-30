@@ -86,14 +86,19 @@ public class FilmShots extends OneBall {
             return false;
         }
         again = false;
-        SmallFile.save(FILE, round + 1, System.currentTimeMillis());
+        if (canSaveLog()) SmallFile.save(FILE, round + 1, System.currentTimeMillis());
+        return true;
+    }
+
+    private boolean canSaveLog() {
+        for (String warning : robot.getWarnings()) if (warning.startsWith("Not saving the log")) return false;
         return true;
     }
 
     @Override
     protected String whyDone(int perfect) {
         // The film is only good together with the log
-        for (String warning : robot.getWarnings()) if (warning.startsWith("Not saving the log")) return "THE ROBOT CAN'T SAVE ITS LOG, so this film is no use. Tell Claude.";
+        if (!canSaveLog()) return "THE ROBOT CAN'T SAVE ITS LOG, so this film is no use. Tell Claude.";
         return round >= SPEEDS.length ? "All " + SPEEDS.length + " rounds are done." : null;
     }
 
