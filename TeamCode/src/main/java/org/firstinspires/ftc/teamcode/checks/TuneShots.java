@@ -87,6 +87,7 @@ public class TuneShots extends OpMode {
     @Override
     public void start() {
         Robot.forgetPresses(gamepad1);
+        Robot.forgetPresses(gamepad2);
     }
 
     @Override
@@ -99,7 +100,7 @@ public class TuneShots extends OpMode {
         boolean a = gamepad1.aWasPressed() && !gamepad1.start;     // START + A is for connecting a gamepad
         if (gamepad1.xWasPressed() && robot.turret.canTurn()) Measured.set("Turret.TRIM_DEGREES", Settings.Turret.TRIM_DEGREES + 1);
         if (gamepad1.rightBumperWasPressed() && robot.turret.canTurn()) Measured.set("Turret.TRIM_DEGREES", Settings.Turret.TRIM_DEGREES - 1);
-        if (gamepad1.bWasPressed()) goTo(Step.SET_UP);
+        if (Robot.circleWasPressed(this)) goTo(Step.SET_UP);
 
         robot.setFeedSoon(step == Step.SPIN_UP && inStep.seconds() > 3);    // so the trigger is already open when we start feeding
         robot.setFeedAnyway(step == Step.SHOOT);

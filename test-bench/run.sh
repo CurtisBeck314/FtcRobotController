@@ -13,6 +13,7 @@ running; (./java.sh tests.Restart save $OUT/measured.txt; ./java.sh tests.Restar
 running; ./java.sh tests.Taps > $OUT/tele-taps 2>&1 &
 for from in 0 6 12 18; do running; ./java.sh tests.Tune $from $((from + 6)) > $OUT/tele-tune$from 2>&1 & done
 running; ./java.sh tests.Trig > $OUT/tele-trig 2>&1 &
+for what in fast hits A quiet jump; do running; ./java.sh tests.Unsure $what > $OUT/tele-unsure-$what 2>&1 & done
 for side in red blue; do for plan in 0 1 2 3 4; do for when in first second; do
   running; ./java.sh tests.Try $side $plan $when > $OUT/auto-$side-$plan-$when 2>&1 &
   for turret in servos yes; do running; ./java.sh -Dturret=$turret tests.Try $side $plan $when > $OUT/auto-$side-$plan-$when-turret-$turret 2>&1 & done

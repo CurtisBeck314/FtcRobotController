@@ -27,6 +27,7 @@ import java.util.Locale;
  * Finds out everything about the turret and its one servo (Turret2), and tunes how it aims. Nothing else on the robot moves.
  *
  *   PART 1, BY HAND. Turn the turret from one end to the other and back, twice. Every time it points straight ahead, press cross.
+ *   (While it turns, or stop there first. Both work.) If two of them don't agree, it asks again.
  *   At the end point it exactly straight, hold it still, and press cross once more. That last one counts the most.
  *   It keeps the farthest ends it saw, and stays SHORT degrees away from both of them.
  *
@@ -36,12 +37,13 @@ import java.util.Locale;
  *     the best numbers for going to an angle (TUNE), and how good that is (CHECK).
  *   About two minutes. Then it goes back to the front, saves everything, and says GOOD or what's wrong.
  *
- * Circle stops it at any time. Then triangle starts Part 2 again, without doing Part 1 again.
+ * Circle stops it at any time, from both gamepads. Then triangle starts Part 2 again, without doing Part 1 again.
  *
  * What can go wrong, and what it does about it:
  *   The cable reaches the chain     it never goes farther than MOST_RIGHT and MOST_LEFT, and it switches to power 0 so early
  *                                   that the turret stops before our own ends (tooClose)
- *   The position wire falls out     it stops. It also stops if the hub doesn't answer, or if the turret doesn't move when it should
+ *   The position wire falls out     it stops, and Part 1 starts over, because a hand may turn the turret before the plug is back in.
+ *                                   It also stops if the hub doesn't answer, or if the turret doesn't move when it should
  *   It turns the wrong way          it stops after a quarter second
  *   A hand is still on it           the countdown starts over
  *   The servo creeps at power 0     it says so and stops
@@ -104,7 +106,10 @@ public class TurretTune extends OpMode {
     // ---- Part 1
     private double[] highEnd, lowEnd, front;                    // each one is {turns, volts}
     private int highVisits, lowVisits, lastSide;
-    private final List<double[]> passes = new ArrayList<>();    // {turns, volts, which way it was going}
+    private final List<double[]> passes = new ArrayList<>();    // {turns, volts, which way it was going}. 0 if somebody held it still
+    private double[] farthest;                                  // how far it got before it turned around
+    private int going;                                          // 1 if the volts climb, -1 if not
+    private boolean cameBack;                                   // it turned around since somebody held it still at the front
     private boolean forgotten;                                  // TeleOp leaves the turret alone until this program says GOOD again
     private int leftIsUp;                                       // 1 if the volts climb when the turret turns left. 0: we don't know
     private int toldLeft;                                       // the same, but from a person with D-pad left. That one wins
@@ -144,7 +149,7 @@ public class TurretTune extends OpMode {
 
     /** Follows one position wire. 0 to 3.3 volts is one turn of the servo, and then it starts over. So we count the turns. */
     private static final class Wire {
-        double volts = Double.NaN, turns, low = 9, high = -9, badFor, least = 9, most = -9, silentFor;
+        double volts = Double.NaN, turns, low = 9, high = -9, badFor, least = 9, most = -9, silentFor, zeroFor;
         int jumps;
 
         void look(double v, double dt, boolean pushing) {
@@ -159,6 +164,9 @@ public class TurretTune extends OpMode {
                 jumps++;
             }
             badFor = 0;
+            // It said nothing for a while, and now it says something else: the plug was out, and a hand may have turned the turret since.
+            if (zeroFor > 0.15 && Math.abs(turned) > 0.03) jumps++;
+            zeroFor = v < 0.006 ? zeroFor + dt : 0;
             if (Math.abs(change) > 1.65) turns += change < 0 ? 1 : -1;
             volts = v;
             low = Math.min(low, v);
@@ -248,7 +256,7 @@ public class TurretTune extends OpMode {
             telemetry.addLine("There's no " + name() + ".");
             return;
         }
-        if (gamepad1.bWasPressed() && !gamepad1.start && isRunning()) halt("You pressed circle.");
+        if (Robot.circleWasPressed(this) && isRunning()) halt("You pressed circle.");
         if (isRunning()) watch();
         switch (step) {
             case HAND:
@@ -449,6 +457,13 @@ public class TurretTune extends OpMode {
             if (highEnd == null || raw > w.degrees(highEnd)) highEnd = w.mark();
             if (lowEnd == null || raw < w.degrees(lowEnd)) lowEnd = w.mark();
         }
+        if (farthest == null) farthest = w.mark();
+        double since = raw - w.degrees(farthest);
+        if (Math.abs(since) > 20 && since * going <= 0) {
+            going = since > 0 ? 1 : -1;
+            cameBack = true;
+        }
+        if (since * going > 0) farthest = w.mark();
         double high = w.degrees(highEnd), low = w.degrees(lowEnd);
         if (high - low > 100) {
             if (!forgotten) {                                   // the old numbers don't count any more. The gear may be on differently now
@@ -467,6 +482,8 @@ public class TurretTune extends OpMode {
         if (gamepad1.aWasPressed() && !gamepad1.start) {
             boolean still = Math.abs(rate) < 8;
             if (still) {
+                if (front != null && cameBack) passes.add(new double[]{front[0], front[1], 0});     // the newest one is the front, but they should agree
+                cameBack = false;
                 front = w.mark();
                 note = "STRAIGHT, held still";
             } else {
@@ -495,8 +512,8 @@ public class TurretTune extends OpMode {
 
     private void startOver() {
         for (int i = 0; i < 4; i++) wires[i] = new Wire();
-        highEnd = lowEnd = front = null;
-        highVisits = lowVisits = lastSide = leftIsUp = toldLeft = 0;
+        highEnd = lowEnd = front = farthest = null;
+        highVisits = lowVisits = lastSide = leftIsUp = toldLeft = going = 0;
         passes.clear();
         wireSince = -1;
     }
@@ -504,27 +521,34 @@ public class TurretTune extends OpMode {
     /** Blank when Part 2 can start. */
     private String whatIsMissing() {
         if (highVisits < 2 || lowVisits < 2) return "Turn it from one end to the other and back, twice.";
+        if (wire().zeroFor > 0.5) return "The position wire says nothing. Check its plug.";
         if (front == null) return "Point it exactly straight, hold it still, and press cross.";
+        if (Double.isNaN(passesSay())) return "Turn it past straight both ways, and press cross each time it points straight.";
+        if (Math.abs(passesSay()) > 15) return "You pressed cross at two different places. Point it exactly straight, hold it still, and press cross. If this stays, press STOP and start again.";
         if (leftIsUp == 0) return "Turn it a bit to its left, hold it there, and press D-pad left.";
         double a = (wire().degrees(highEnd) - wire().degrees(front)) * leftIsUp, b = (wire().degrees(lowEnd) - wire().degrees(front)) * leftIsUp;
-        if (Math.abs(passesSay()) > 45 || Math.max(a, b) > 210 || Math.min(a, b) < -115)
+        if (Math.min(a, b) > -45) return "It hasn't been to its right end yet. Turn it all the way right, then back to straight. If this stays, press STOP and start again.";
+        if (Math.max(a, b) > 210 || Math.min(a, b) < -115)
             return "That can't be right: the cable lets it turn about 180 to its left and 90 to its right. Press STOP, start again, and press cross only when it's straight.";
         if (Math.abs(angle) > 35) return "Point it to the front first.";
         if (Math.abs(rate) > 10) return "Hands off first.";
         return "";
     }
 
-    /** Where the passes say straight is, compared with the one held still. A thumb is late, so take the middle of both ways. */
+    /** How far the front is from where cross said it was before. NaN if nobody pressed it often enough to tell. */
     private double passesSay() {
+        if (front == null) return Double.NaN;
         double[] sum = new double[3], count = new double[3];
+        double held = Double.NaN;
         for (double[] p : passes) {
-            int i = p[2] > 0 ? 1 : 0;
-            sum[i] += wire().degrees(p);
-            count[i]++;
+            sum[(int) p[2] + 1] += wire().degrees(p);
+            count[(int) p[2] + 1]++;
+            double away = wire().degrees(p) - wire().degrees(front);
+            if (p[2] == 0 && !(Math.abs(away) >= Math.abs(held))) held = away;      // held still twice at the same place is as good
         }
-        if (count[0] == 0 && count[1] == 0 || front == null) return Double.NaN;
-        double middle = count[0] == 0 ? sum[1] / count[1] : count[1] == 0 ? sum[0] / count[0] : (sum[0] / count[0] + sum[1] / count[1]) / 2;
-        return (middle - wire().degrees(front)) * (leftIsUp == 0 ? 1 : leftIsUp);
+        // While it turns, a thumb is late. So take the middle of both ways.
+        double turning = (sum[0] / count[0] + sum[2] / count[2]) / 2 - wire().degrees(front);
+        return (count[0] > 0 && count[2] > 0 ? turning : held) * (leftIsUp == 0 ? 1 : leftIsUp);
     }
 
     /** How far the turret is from the front when its wire starts over at 0 volts. The closest one, because it comes every half turn. */
@@ -1036,10 +1060,10 @@ public class TurretTune extends OpMode {
                 telemetry.addLine("NEXT: press STOP.");
             }
             else telemetry.addLine("NEXT: " + (missing.isEmpty() ? "hands off, everybody back. Somebody says CLEAR. Then press TRIANGLE." : missing));
-            telemetry.addLine(String.format(Locale.US, "Ends: %d and %d times (2 each).   Straight: %d times while turning, %s", highVisits, lowVisits, passes.size(),
+            telemetry.addLine(String.format(Locale.US, "Ends: %d and %d times (2 each).   Straight: pressed %d times, %s", highVisits, lowVisits, passes.size() + (front == null ? 0 : 1),
                     front == null ? "NOT YET held still" : "and held still"));
             double say = passesSay();
-            if (Math.abs(say) > 8) telemetry.addLine(String.format(Locale.US, "While turning you pressed %.0f degrees away from where you held it still. Is it really straight there?", Math.abs(say)));
+            if (Math.abs(say) > 8) telemetry.addLine(String.format(Locale.US, "Before, you pressed cross %.0f degrees away from where you held it still. Is it really straight there?", Math.abs(say)));
         }
         if (front != null && leftIsUp != 0) {
             double a = (wire().degrees(highEnd) - wire().degrees(front)) * leftIsUp, b = (wire().degrees(lowEnd) - wire().degrees(front)) * leftIsUp;
@@ -1062,6 +1086,7 @@ public class TurretTune extends OpMode {
     public void stop() {
         if (front != null && leftIsUp != 0 && wire().jumps == 0 && hub != null) {        // a hand may have turned it since. The next program has to know
             MatchMemory.turretDegrees = angle;
+            MatchMemory.turretMayBeOff = Math.min(60, 15 + 0.2 * Math.abs(rate));     // it rolls on for a moment
             MatchMemory.turretSeenMillis = System.currentTimeMillis();
         }
         if (servo != null) {

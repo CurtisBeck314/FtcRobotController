@@ -179,6 +179,7 @@ abstract class OneBall extends OpMode {
     @Override
     public void start() {
         Robot.forgetPresses(gamepad1);
+        Robot.forgetPresses(gamepad2);
         try {
             File folder = Measured.file.getParentFile();
             folder.mkdirs();
@@ -336,9 +337,9 @@ abstract class OneBall extends OpMode {
     }
 
     private void buttons() {
-        boolean ps = !gamepad1.start;       // START + A or B is for connecting a gamepad
+        boolean ps = !gamepad1.start;       // START + A is for connecting a gamepad
         boolean a = gamepad1.aWasPressed() && ps;
-        boolean b = gamepad1.bWasPressed() && ps;
+        boolean b = Robot.circleWasPressed(this);
         boolean y = gamepad1.yWasPressed();
         boolean r1 = gamepad1.rightBumperWasPressed();
         if (b && step != Step.DONE) {

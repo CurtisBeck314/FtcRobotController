@@ -6,6 +6,7 @@ import org.firstinspires.ftc.teamcode.robot.*;
 import java.util.*;
 /** The aiming code of TeleOp (TurretServos), fed like Robot.look() does it. The hub goes quiet right after an order. */
 public class Quiet2 {
+    static int sureButWrong;
     public static void main(String[] a) throws Exception {
         Measured.file = TempFolder.measured(); Broken.rememberSettings(); int seeds = Integer.parseInt(a[0]);
         for (int late : new int[]{0, 1, 3, 8}) {        // how many loops after the first order of the move
@@ -33,7 +34,7 @@ public class Quiet2 {
                 boolean cable = !p.broken.isEmpty(); if (ripInQuiet) ripQuiet++; else if (cable) rip++; if (cable) least = Math.min(least, quiet); if (cable && quiet < 0.62) System.out.println(String.format(Locale.US, "    RIP with quiet %.2f, seed %d, move %.0f to %.0f, went %.0f to %.0f, bad %s", quiet, seed, from, to, g.farRight, g.farLeft, bad)); if (bad) sureWrong++;
                 if (bad && first.length() < 700) first.append(String.format(Locale.US, "    seed %d quiet %.2f move %.0f to %.0f: it is sure of %.0f, really %.0f; went %.0f to %.0f %s\n", seed, quiet, from, to, said, real, g.farRight, g.farLeft, cable ? "CABLE" : ""));
             }
-            System.out.println(String.format("shortest quiet that ripped " + String.format("%.2f", least) + ". TeleOp aiming, quiet starts %d loops after the first order: %d runs, SURE but 180 off %d, cable ripped after the quiet %d (in the quiet itself %d)\n%s", late, runs, sureWrong, rip, ripQuiet, first));
+            sureButWrong += sureWrong; System.out.println(String.format("shortest quiet that ripped " + String.format("%.2f", least) + ". TeleOp aiming, quiet starts %d loops after the first order: %d runs, SURE but 180 off %d, cable ripped after the quiet %d (in the quiet itself %d)\n%s", late, runs, sureWrong, rip, ripQuiet, first));
         }
     }
 }

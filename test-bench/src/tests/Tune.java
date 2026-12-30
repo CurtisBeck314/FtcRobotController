@@ -18,6 +18,10 @@ public class Tune {
         Measured.file = TempFolder.measured(); Measured.forgetAll(); Broken.reset(); dice = new Random(seed); PretendRobot.layout = 1;
         p = new PretendRobot(seed); m = new Match(p); g = p.gears; g.only = 1; p.unconfigure("nothing");
         leftEnd = seed == 0 ? 176 : between(150, 179); rightEnd = seed == 0 ? -88 : -between(78, 89.5); thumb = seed == 0 ? 0.15 : between(0.05, 0.25);
+        if (System.getProperty("ours") != null) {       // the real turret's numbers, from laptop/look_at_turret.py: drag,sticky,deaf,lag,top,topPower. Every seed then only changes them a little
+            String[] x = System.getProperty("ours").split(","); double[] v = new double[6]; for (int i = 0; i < 6; i++) v[i] = Double.parseDouble(x[i].trim()) * (seed == 0 ? 1 : between(0.93, 1.07));
+            g.mirror = dice.nextBoolean(); g.falls = dice.nextBoolean(); g.start = between(0, 360); g.drag = v[0]; g.sticky = Math.max(v[1], v[0] + 0.002); g.deaf = v[2]; g.lag = v[3]; g.top = v[4]; g.topPower = v[5]; return;
+        }
         if (seed == 0) return;
         g.mirror = dice.nextBoolean(); g.falls = dice.nextBoolean(); g.start = between(0, 360); g.low = between(0, 0.1); g.high = between(3.15, 3.3);
         g.drag = between(0.02, 0.09); g.sticky = g.drag + between(0.01, 0.06); g.deaf = between(0.06, 0.11); g.lag = between(0.01, 0.035); g.top = between(400, 600); g.topPower = between(0.3, 0.6);
@@ -83,6 +87,24 @@ public class Tune {
         }
         if (want(only, "wrong front")) {
             robot(seed); byHand(); double off = (seed % 2 == 0 ? 1 : -1) * between(14, 30); hand(off, false); cross(); boolean told = m.says("degrees away from where you held it still"); g.farLeft = g.farRight = 0; triangle(); m.runUntil(300, () -> m.says("NEXT")); check("Turret " + seed + ", wrong front: it says the two don't agree, and the cable is fine", told && cableFine(), f("%.0f off, ", off) + ends() + screen()); m.stop();
+        }
+        if (want(only, "hurry")) {      // people who skip something in Part 1. It has to ask, and never start with a wrong front
+            for (String what : new String[]{"stops at straight each time", "never pressed while turning", "never went to the right end", "the last cross was 20 degrees off", "the last cross was a quarter turn off"}) {
+                robot(seed); m.init(new TurretTune(), 1.2, null); m.start(); rest(0.3); double off = what.contains("20 degrees") ? 20 : what.contains("quarter") ? 90 : 0; boolean stops = what.startsWith("stops");
+                for (int i = 0; i < 2; i++) for (double end : new double[]{leftEnd, what.contains("right end") ? -10 : rightEnd}) { hand(end, !stops && !what.startsWith("never pressed")); if (stops) { hand(between(-1, 1), false); rest(0.4); cross(); } }
+                hand(off + between(-1, 1), false); rest(0.4); cross(); String said = screen(); double at = g.turret(); go(stops ? 300 : 20);
+                if (stops) check("Turret " + seed + ", hurry, " + what + ": that works too", m.says("GOOD. The turret is tuned"), said + " THEN " + screen());
+                else check("Turret " + seed + ", hurry, " + what + ": it asks, and doesn't move", limp() && Math.abs(g.turret() - at) < 1 && (what.contains("right end") && m.says("right end yet") || m.says(what.contains("right end") ? "past straight both ways" : what.startsWith("never") ? "past straight both ways" : "two different places")), said);
+                m.stop();
+            }
+        }
+        if (want(only, "plug")) {
+            robot(seed); byHand(); triangle(); m.runUntil(between(6, 40), () -> m.says("NEXT")); g.wires = false; m.runUntil(30, () -> m.says("NEXT")); rest(2); hand(leftEnd - 20, false); g.wires = true; rest(1.5); double at = g.turret(); go(20);
+            check("Turret " + seed + ", the plug falls out in Part 2, and goes back in with the turret far left: start over", limp() && Math.abs(g.turret() - at) < 1 && m.says("twice"), screen()); m.stop();
+        }
+        if (want(only, "stop it")) for (String how : new String[]{"circle with OPTIONS held", "circle on gamepad 2"}) {
+            robot(seed); byHand(); triangle(); m.runUntil(between(0.5, 60), () -> false); m.pad1.start = how.contains("OPTIONS"); rest(0.05); (m.pad1.start ? m.pad1 : m.pad2).b = true; rest(0.25); boolean now = m.says("STOPPED") && Math.abs(p.spinners[1].power) < 0.01; m.pad1.b = m.pad1.start = m.pad2.b = false;
+            check("Turret " + seed + ", stop it, " + how, now, screen()); m.stop();
         }
         if (want(only, "too far")) {
             robot(seed); leftEnd = 196; rightEnd = -104; byHand(); go(300); check("Turret " + seed + ", the hand went too far: it still stays where the cable is fine", m.says("GOOD") && g.farLeft < 172 && g.farRight > -87, ends() + screen()); m.stop();

@@ -73,6 +73,7 @@ public class PositionCheck extends OpMode {
     @Override
     public void start() {
         Robot.forgetPresses(gamepad1);
+        Robot.forgetPresses(gamepad2);
     }
 
     @Override
@@ -83,7 +84,7 @@ public class PositionCheck extends OpMode {
         lastHeading = pose.heading;
 
         boolean a = gamepad1.aWasPressed() && !gamepad1.start;     // START + A is for connecting a gamepad
-        if (gamepad1.bWasPressed()) running = false;
+        if (Robot.circleWasPressed(this)) running = false;
         if (!running) {
             int which = part.ordinal();
             if (gamepad1.dpadUpWasPressed()) which = Math.max(0, which - 1);

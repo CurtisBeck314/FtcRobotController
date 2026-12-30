@@ -47,6 +47,13 @@ public final class Taps {
         begin(11); fill(4); m.run(0.3, t -> m.pad1.left_bumper = true); m.run(2.5, t -> m.pad1.left_bumper = true); m.pad1.left_bumper = false; m.run(1, null); check("L1 pushes them out the front, and the count is zero", p.shot == 0 && String.join(" ", m.screen).contains("Balls in it: 0") && off(), p.onBoard + " left in it");
         begin(12); fill(4); cross(); until("READY", 9); m.run(47, null); check("Nobody presses anything for 45 s: the wheel turns off", off() && step().equals("IDLE"), step());
         begin(13); fill(4); cross(); until("READY", 9); cross(); until("PUSH", 3); p.hub2.silence(0.3); m.run(4, null); check("Hub 2 goes quiet in the middle of a push: still not more than one ball, and it carries on", p.shot <= 1 && until("READY", 9), p.shot + " " + step());
+        for (int i = 0; i < 6; i++) {       // the wrong gamepad, or a thumb on OPTIONS. Circle has to stop it anyway
+            boolean options = i % 2 == 0; String name = new String[]{"One Ball", "Shooter Tuner", "Count Shots"}[i / 2];
+            begin(14 + i); if (i < 2) { fill(4); cross(); until("READY", 9); }
+            else { m.stop(); p.world.advance(1); p.onBoard = 4; m = new Match(p); m.init(i < 4 ? new ShooterTuner() : new CountShots(), 0.5, null); m.start(); m.run(0.2, null); cross(); m.runUntil(12, () -> !off()); m.run(0.5, null); }
+            boolean ran = !off(); m.pad1.start = options; tap(b -> (options ? m.pad1 : m.pad2).b = b); m.pad1.start = false; m.run(0.1, null);
+            check("Circle " + (options ? "with OPTIONS held" : "on gamepad 2") + " stops " + name, ran && off(), "ran before: " + ran);
+        }
         System.out.println(passed + " passed, " + failed + " failed"); System.exit(0);
     }
 }

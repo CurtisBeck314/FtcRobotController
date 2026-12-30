@@ -82,12 +82,13 @@ public class CountShots extends OpMode {
     @Override
     public void start() {
         Robot.forgetPresses(gamepad1);
+        Robot.forgetPresses(gamepad2);
     }
 
     @Override
     public void loop() {
         robot.look();
-        if (gamepad1.bWasPressed()) goTo(Step.WAIT);
+        if (Robot.circleWasPressed(this)) goTo(Step.WAIT);
         boolean aPressed = gamepad1.aWasPressed() && !gamepad1.start;      // START + A is for connecting a gamepad
         robot.setFeedSoon(step == Step.SHOOT || step == Step.SPIN_UP && inStep.seconds() > 3);       // so the trigger is already open when we start feeding
 

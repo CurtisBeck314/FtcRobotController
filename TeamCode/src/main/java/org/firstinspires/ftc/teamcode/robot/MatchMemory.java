@@ -32,6 +32,8 @@ public final class MatchMemory {
     public static boolean turretBroke = false;
     /** Where the servo last had the turret, in degrees from the front. NaN if nobody knows. */
     public static double turretDegrees = Double.NaN;
+    /** How far off that can be, in degrees. It's more if the program ended while the turret was turning, because then it rolls on. */
+    public static double turretMayBeOff = 15;
     /** When that was. If it's a while ago, somebody could have turned the turret by hand since then. */
     public static long turretSeenMillis = 0;
 
@@ -51,6 +53,7 @@ public final class MatchMemory {
         turretLastTicks = 0;
         turretBroke = false;
         turretDegrees = Double.NaN;
+        turretMayBeOff = 15;
         turretSeenMillis = 0;
     }
 }

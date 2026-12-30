@@ -142,9 +142,9 @@ public final class TurretServos {
             savedIsNew = System.currentTimeMillis() - MatchMemory.turretSeenMillis < NEW_MILLIS;
             if (Double.isNaN(MatchMemory.turretDegrees)) MatchMemory.turretDegrees = fromFile();
         }
-        if (!started || unseen || !hasMoved && !finder.isGood()) {
+        if (!started || unseen || !hasMoved && !finder.isGood() && !finder.hasJumped()) {
             started = true;
-            TurretAngle.SAVED_FITS = savedIsNew ? 15 : 25;          // the file is a bit old, the memory isn't
+            TurretAngle.SAVED_FITS = savedIsNew ? MatchMemory.turretMayBeOff : 25;          // the file is a bit old, the memory isn't
             finder.start(time, one, two, MatchMemory.turretDegrees, savedIsNew);
         } else if (quiet) {
             // Right where 3.3 volts turns into 0 one reading can be nonsense. So wait until two in a row say the same.
@@ -156,6 +156,7 @@ public final class TurretServos {
             double most = 1.25 * speedAt(Settings.Turret.SERVO_MOST_POWER) * (time - lastHeard);
             finder.afterSilence(time, one, two, heardDegrees - (leastSent < 0 || heardRate < -20 ? most : 0), heardDegrees + (mostSent > 0 || heardRate > 20 ? most : 0));
             quiet = false;
+            if (!finder.isSure()) forget();
         } else {
             finder.look(time, one, two);
         }
@@ -172,7 +173,10 @@ public final class TurretServos {
             }
             // Stuck means somebody is about to turn it by hand. So then the next program shouldn't trust this.
             MatchMemory.turretSeenMillis = pusher.isStuck() ? 0 : System.currentTimeMillis();
-            MatchMemory.turretDegrees = getDegrees();
+            // If the program ends now, it still turns for as long as the servo is late.
+            double late = Settings.Turret.SERVO_LATE_SECONDS;
+            MatchMemory.turretDegrees = getDegrees() + getDegreesPerSecond() * late;
+            MatchMemory.turretMayBeOff = 15 + Math.max(Math.abs(getDegreesPerSecond()), Math.abs(speedAt(power))) * late;
             if (!(Math.abs(getDegrees() - savedDegrees) < SAVE_DEGREES)) saveAngle();
         }
     }

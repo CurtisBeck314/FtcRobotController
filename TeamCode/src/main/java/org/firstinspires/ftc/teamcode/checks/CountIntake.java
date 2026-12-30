@@ -73,6 +73,7 @@ public class CountIntake extends OpMode {
     @Override
     public void start() {
         Robot.forgetPresses(gamepad1);
+        Robot.forgetPresses(gamepad2);
     }
 
     @Override
@@ -82,7 +83,7 @@ public class CountIntake extends OpMode {
         boolean a = gamepad1.aWasPressed() && !gamepad1.start;     // START + A is for connecting a gamepad
         boolean x = gamepad1.xWasPressed();
         boolean y = gamepad1.yWasPressed();
-        if (gamepad1.bWasPressed()) goTo(Step.WAIT);
+        if (Robot.circleWasPressed(this)) goTo(Step.WAIT);
 
         switch (step) {
             case WAIT:

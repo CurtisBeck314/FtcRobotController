@@ -97,6 +97,7 @@ public class ShooterTuner extends OpMode {
     @Override
     public void start() {
         Robot.forgetPresses(gamepad1);
+        Robot.forgetPresses(gamepad2);
     }
 
     @Override
@@ -104,7 +105,7 @@ public class ShooterTuner extends OpMode {
         robot.look();
         boolean a = gamepad1.aWasPressed() && !gamepad1.start;     // START + A is for connecting a gamepad
         if (a && (step == Step.WAIT || step == Step.DONE)) begin();
-        if (gamepad1.bWasPressed()) finish("Stopped.");
+        if (Robot.circleWasPressed(this)) finish("Stopped.");
         if (gamepad1.xWasPressed()) putBack();
 
         switch (step) {

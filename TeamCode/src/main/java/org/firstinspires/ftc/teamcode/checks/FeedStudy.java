@@ -183,6 +183,7 @@ public class FeedStudy extends OpMode {
     @Override
     public void start() {
         Robot.forgetPresses(gamepad1);
+        Robot.forgetPresses(gamepad2);
         try {
             File folder = Measured.file.getParentFile();
             folder.mkdirs();
@@ -203,7 +204,7 @@ public class FeedStudy extends OpMode {
     public void loop() {
         robot.look();
         boolean a = gamepad1.aWasPressed() && !gamepad1.start;     // START + A is for connecting a gamepad
-        if (gamepad1.bWasPressed() && !gamepad1.start && step != Step.DONE) {
+        if (Robot.circleWasPressed(this) && step != Step.DONE) {
             why = "Stopped. Cross (A) pushes the balls out and does this round again.";
             cancelled = true;
             goTo(Step.STOPPED);

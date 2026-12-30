@@ -88,6 +88,7 @@ public class TurretCheck extends OpMode {
     @Override
     public void start() {
         Robot.forgetPresses(gamepad1);
+        Robot.forgetPresses(gamepad2);
     }
 
     @Override
@@ -96,7 +97,7 @@ public class TurretCheck extends OpMode {
             telemetry.addLine(whyNoMotor());
             return;
         }
-        if (gamepad1.bWasPressed()) fail("Stopped.");
+        if (Robot.circleWasPressed(this)) fail("Stopped.");
         boolean a = gamepad1.aWasPressed() && !gamepad1.start;     // START + A is for connecting a gamepad
         boolean x = gamepad1.xWasPressed() && !gamepad1.start;
         double ticks = motor.getCurrentPosition() - front;

@@ -1,6 +1,7 @@
 package org.firstinspires.ftc.teamcode.robot;
 
 import com.qualcomm.hardware.lynx.LynxModule;
+import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.hardware.Gamepad;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 import com.qualcomm.robotcore.hardware.VoltageSensor;
@@ -214,6 +215,12 @@ public final class Robot {
         pad.leftStickButtonWasPressed();
         pad.rightStickButtonWasPressed();
         pad.startWasPressed();
+    }
+
+    /** Circle (B), on both gamepads, also while somebody holds START. For everything that says "circle stops it": that has to work for anybody. */
+    public static boolean circleWasPressed(OpMode op) {
+        boolean first = op.gamepad1.bWasPressed(), second = op.gamepad2.bWasPressed();
+        return first || second;
     }
 
     public void showWarnings(Telemetry telemetry) {

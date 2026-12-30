@@ -55,6 +55,7 @@ public final class TurretAngle {
         private boolean broken;             // it stopped moving, or never had a voltage. We don't look at it any more
         private boolean alone;              // there's no other wire that works
         private double before;              // the voltage last loop
+        private boolean jumped;             // it suddenly said another angle and stuck to it
         private int strange;                // how many strange ones in a row fit each other
         private double strangeAngle, strangeTime;
 
@@ -79,7 +80,7 @@ public final class TurretAngle {
             // Standing right where 3.3 volts turns into 0, a wire can say anything, something else every loop. The other wire helps then.
             // Without one: if it's close to that place and the voltage jumps around, that's where it is.
             boolean atJump = alone && Math.abs(rate) < 40 && Math.abs(toJump(expected - shift)) < 6;
-            boolean wild = atJump && Math.abs(volts - before) > 0.2;
+            boolean wild = atJump && dt < 0.05 && Math.abs(volts - before) > 0.2;        // in a slow loop it can really have turned that far
             before = volts;
             if (volts > UNPLUGGED) lastVoltage = time;
             // A real one only reads 0 for a moment, or a bit longer if it stands right there.
@@ -94,6 +95,7 @@ public final class TurretAngle {
                 strangeAngle = seen;
                 strangeTime = time;
                 if (strange < 3) return;
+                if (Math.abs(seen - expected) > 20) { broken = jumped = true; return; }       // a turret can't do that, so something's wrong with the wire
                 angle = seen - rate * dt;
             }
             strange = 0;
@@ -115,6 +117,8 @@ public final class TurretAngle {
     private double difference;              // what wire 1 usually says minus what wire 2 says
     private double apartSince = -1;
     private boolean started, sure, good;
+    private boolean maybeOutside;           // a hub was quiet for so long that the turret may have gone past an end
+    private boolean doubt;                  // somebody says it points at the front, and we think it points at the back
     private String problem = "";
 
     /**
@@ -128,10 +132,11 @@ public final class TurretAngle {
      * @param isNew  true if that was so short ago that nobody can have turned the turret by hand. If not, it's only our best guess
      */
     public void start(double time, double volts1, double volts2, double saved, boolean isNew) {
-        one.broken = two.broken = false;
+        one.broken = two.broken = one.jumped = two.jumped = false;
         savedAngle = saved;
         savedIsNew = isNew;
         steadySince = time;
+        maybeOutside = doubt = false;
         begin(time, volts1, volts2, FARTHEST_RIGHT - 10, FARTHEST_LEFT + 10, saved);
     }
 
@@ -143,10 +148,14 @@ public final class TurretAngle {
     public void afterSilence(double time, double volts1, double volts2, double from, double to) {
         if (!started) return;
         if (!sure) {            // then the servos were off, so it's still about where we guessed
+            boolean outside = maybeOutside;
             start(time, volts1, volts2, angle, false);
+            maybeOutside = outside;
+            sure &= !outside;
             return;
         }
         begin(time, volts1, volts2, Math.min(from, to) - 15, Math.max(from, to) + 15, Double.NaN);
+        maybeOutside = !sure && (Math.min(from, to) - 15 < FARTHEST_RIGHT - 13 || Math.max(from, to) + 15 > FARTHEST_LEFT + 13);
     }
 
     /** Works out where the turret is, if it can only be between `low` and `high`. */
@@ -198,11 +207,12 @@ public final class TurretAngle {
             if (!sure) problem = QUESTION + " A DIDN'T COUNT, because the position wire says this isn't the front. If it really is, run Turret Tune again.";
             return false;
         }
-        // We were sure that it points at the back? Then one of us is wrong, or A was only held by accident. So ask.
-        boolean surprise = sure && Math.abs(front - angle) > 1;
-        if (!surprise) goTo(front);
-        sure = !surprise;
-        problem = sure ? "" : QUESTION;
+        // We think that it points at the back? Then one of us is wrong, or A was only held by accident. So ask once more.
+        doubt = Math.abs(front - angle) > 1 && (sure || !doubt);
+        if (!doubt) goTo(front);
+        sure = !doubt;
+        if (sure) maybeOutside = false;
+        problem = sure ? "" : QUESTION + " I THOUGHT IT POINTS AT THE BACK. If it really points at the front, let go of A and hold it once more.";
         return true;
     }
 
@@ -215,7 +225,7 @@ public final class TurretAngle {
 
     /** Not sure yet, but now it points somewhere between front and left, where only one angle is possible? Then we know it after all. */
     private void maybeSureNow() {
-        if (Math.abs(rate) > 200) return;
+        if (maybeOutside || Math.abs(rate) > 200) return;       // past an end, the other half turn is possible after all
         double front = Math.IEEEremainder(angle, DEGREES_PER_SERVO_TURN);
         if (front - DEGREES_PER_SERVO_TURN > FARTHEST_RIGHT - 13 || front + DEGREES_PER_SERVO_TURN < FARTHEST_LEFT + 13) return;
         goTo(front);
@@ -240,6 +250,7 @@ public final class TurretAngle {
         one.follow(volts1, 0, time);
         two.follow(volts2, difference, time);
         if (one.makesSense || two.makesSense) lastSense = time;
+        else if (hasJumped()) { quit("The turret's position wire jumped to another angle. Is its plug loose?"); return; }
         else if (time - lastSense > GIVE_UP) { quit("The turret position wires stopped making sense."); return; }
 
         double expected = angle + rate * Math.min(dt, 0.2), now;
@@ -313,6 +324,8 @@ public final class TurretAngle {
     public double getRate() { return rate; }
     /** False: we don't know where it points right now. Turn the turret servos off. After a hiccup it can come back. */
     public boolean isGood() { return started && good && lastTime - lastSense <= PATIENCE; }
+    /** True: a wire jumped to another angle and stayed there. Then don't start over with it in the same program. */
+    public boolean hasJumped() { return one.jumped || two.jumped; }
     /** False until the saved angle fits, or somebody checked. Don't move the turret before that, or it could wind up its wires. */
     public boolean isSure() { return isGood() && sure; }
     /** For the Driver Station. Blank if everything is fine. */
