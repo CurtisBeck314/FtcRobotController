@@ -8,6 +8,7 @@ import org.firstinspires.ftc.teamcode.Settings;
 import org.firstinspires.ftc.teamcode.robot.Intake;
 import org.firstinspires.ftc.teamcode.robot.Measured;
 import org.firstinspires.ftc.teamcode.robot.Robot;
+import org.firstinspires.ftc.teamcode.robot.SmallFile;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -34,8 +35,9 @@ import java.util.Locale;
  * PART 2 is 12 rounds of four balls, and 4 extra ones if there's time. Pick up four, press A, do it again. It never goes
  * faster than the top speed.
  *   Y             do the last round again
+ *   X             skip this round
  *   D-pad left    make the top speed 100 RPM lower
- *   START         back to part 1
+ *   START         press it TWICE to go back to part 1. It keeps its place in the rounds
  *
  * The times between the balls are different in every round. That's how the video tracker knows which round it's looking at.
  * There are three kinds of rounds:
@@ -43,7 +45,7 @@ import java.util.Locale;
  *   feed    the same, but the transfer pushes some of them in slower. Does that change how fast they come out?
  *   burst   all four, as fast as in a match
  * On a PlayStation gamepad, A is cross, B is circle, X is square, Y is triangle and START is OPTIONS.
- * If you press STOP, it remembers the top speed and the round until the robot gets turned off.
+ * It remembers the top speed and the round for the rest of the day, also when somebody turns the robot off or puts new code on it.
  */
 @TeleOp(name = "Shooter Study", group = "2 Tests")
 public class ShooterStudy extends OpMode {
@@ -79,7 +81,9 @@ public class ShooterStudy extends OpMode {
     private static final double MISSED_SECONDS = 1.2;
     private static final double BURST_SECONDS = 3.5;
 
-    // These stay when somebody presses STOP. Turning the robot off forgets them.
+    // These stay when somebody presses STOP. The first four are in a file too, for when the robot gets turned off.
+    private static final String FILE = "shooter-study.txt";
+    private static final double SAME_DAY_HOURS = 14;
     private static double top;              // 0 until part 1 is done
     private static double highestAllowed;   // what somebody watched and said was fine
     private static int round;               // how many are done
@@ -102,12 +106,15 @@ public class ShooterStudy extends OpMode {
     private double tryAgainAt;              // the slow push didn't work. Push at full power from then on
     private double pushedAt;                // when the transfer started to push, 0 if it hasn't yet
     private boolean again;
+    private boolean startAlone;             // START is down, and nobody pressed A with it
+    private final ElapsedTime sinceStart = new ElapsedTime(0);      // since START in part 2. Pressed twice means back to part 1
     private boolean guessed;                // for the note of one loop
     private String result = "";
 
     @Override
     public void init() {
         robot = new Robot(hardwareMap, "Shooter Study");
+        remember();
         telemetry.setMsTransmissionInterval(100);
     }
 
@@ -129,7 +136,10 @@ public class ShooterStudy extends OpMode {
         boolean a = gamepad1.aWasPressed() && !gamepad1.start;     // START + A is for connecting a gamepad
         boolean x = gamepad1.xWasPressed();
         boolean y = gamepad1.yWasPressed();
-        boolean start = gamepad1.startWasPressed();
+        // So START counts when you let go of it, and only if nobody pressed A with it.
+        if (gamepad1.startWasPressed()) startAlone = true;
+        if (gamepad1.a) startAlone = false;
+        boolean start = gamepad1.startWasReleased() && startAlone;
         int change = (gamepad1.dpadUpWasPressed() ? 1 : 0) - (gamepad1.dpadDownWasPressed() ? 1 : 0);
         int faster = (gamepad1.dpadRightWasPressed() ? 100 : 0) - (gamepad1.dpadLeftWasPressed() ? 100 : 0);
         if (gamepad1.bWasPressed() && step != Step.WAIT) {
@@ -154,7 +164,7 @@ public class ShooterStudy extends OpMode {
                 robot.askIntake(gamepad1.left_bumper ? Intake.Ask.OUT : gamepad1.right_bumper ? Intake.Ask.IN : Intake.Ask.OFF);
                 if (change != 0) robot.balls.setOnBoard(Math.min(4, robot.balls.getOnBoard() + change));
                 if (top == 0) partOneButtons(x, y, start);
-                else partTwoButtons(faster, y, start);
+                else partTwoButtons(faster, x, y, start);
                 if (a) begin();
                 break;
 
@@ -216,19 +226,32 @@ public class ShooterStudy extends OpMode {
     private void startPartTwo(double topRpm) {
         top = topRpm;
         highestAllowed = topRpm;
-        round = 0;
-        result = String.format(Locale.US, "The top speed is %.0f RPM. It won't go faster than that.", top);
+        if (round >= ROUNDS.length) round = 0;
+        save();
+        result = String.format(Locale.US, "The top speed is %.0f RPM. It won't go faster than that.%s", top, round > 0 ? " Going on with round " + (round + 1) + "." : "");
     }
 
-    private void partTwoButtons(int faster, boolean lastRoundAgain, boolean backToPartOne) {
+    private void partTwoButtons(int faster, boolean skip, boolean lastRoundAgain, boolean backToPartOne) {
         // Up again only as far as somebody watched and said was fine.
-        if (faster != 0) top = Math.max(1000, Math.min(highestAllowed, top + faster));
+        if (faster != 0) {
+            top = Math.max(1000, Math.min(highestAllowed, top + faster));
+            save();
+        }
+        if (skip && round < ROUNDS.length) {
+            round++;
+            again = false;
+            save();
+            result = "Skipped round " + round + ". Y (triangle) goes back to it.";
+        }
         if (lastRoundAgain && round > 0 && !again) {
             round--;
             again = true;
             result = "";
         }
-        if (backToPartOne) {
+        if (backToPartOne && sinceStart.seconds() > 3) {
+            sinceStart.reset();
+            result = "Press START (OPTIONS) again to find the top speed again. Or just go on with A (cross).";
+        } else if (backToPartOne) {
             top = 0;
             nextRpm = FIRST_RPM;
             lastRpm = 0;
@@ -243,6 +266,21 @@ public class ShooterStudy extends OpMode {
         round = 0;
         ballsShot = 0;
         bites.clear();
+        SmallFile.delete(FILE);
+    }
+
+    private static void save() {
+        SmallFile.save(FILE, top, highestAllowed, round, ballsShot, System.currentTimeMillis());
+    }
+
+    /** What the file says, if the robot just got turned on and the file is from today. */
+    private static void remember() {
+        double[] saved = top > 0 ? null : SmallFile.load(FILE, 5);
+        if (saved == null || Math.abs(System.currentTimeMillis() - saved[4]) > SAME_DAY_HOURS * 3600 * 1000) return;
+        top = saved[0];
+        highestAllowed = saved[1];
+        round = (int) saved[2];
+        ballsShot = (int) saved[3];
     }
 
     // ------------------------------------------------------------------ shooting
@@ -338,6 +376,7 @@ public class ShooterStudy extends OpMode {
         }
         round++;
         again = false;
+        save();
         result = "Round " + round + " done: " + shot + (out == 4 ? "" : "Did it really shoot four? If not, Y (triangle) does it again. ") + result;
         robot.balls.setOnBoard(0);
     }
@@ -395,7 +434,8 @@ public class ShooterStudy extends OpMode {
             if (round >= MAIN_ROUNDS) telemetry.addLine("THE 12 MAIN ROUNDS ARE DONE. The rest are extra.");
             telemetry.addData("PART 2, next round", "%d of %d, %.0f RPM, %s.  A (cross) = shoot", round + 1,
                     round < MAIN_ROUNDS ? MAIN_ROUNDS : ROUNDS.length, top * percent() / 100, KINDS[ROUNDS[round][0]]);
-            telemetry.addData("Top speed", "%.0f RPM.  D-pad left = lower.  START (OPTIONS) = find it again", top);
+            telemetry.addData("Top speed", "%.0f RPM.  D-pad left = lower.  START (OPTIONS) twice = find it again", top);
+            telemetry.addLine("Y (triangle) = the last round again.  X (square) = skip this round");
         } else telemetry.addLine("ALL 16 ROUNDS DONE. Press STOP.");
         if (!result.isEmpty()) telemetry.addLine(result);
         telemetry.addData("BALLS IN IT", "%d.  Right bumper picks up, left pushes out, D-pad up/down fixes it", robot.balls.getOnBoard());

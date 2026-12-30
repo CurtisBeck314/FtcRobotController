@@ -161,6 +161,20 @@ public final class Intake {
         counter.restart();
     }
 
+    /** Exactly this power, and nothing stops it. See Robot.runByHand(). */
+    void runByHand(double power) {
+        State next = power > 0 ? State.IN : power < 0 ? State.OUT : State.OFF;
+        if (next != state) {
+            state = next;
+            inState.reset();
+            settling.reset();
+            counter.restart();
+        }
+        jammed = false;
+        stuckTime.reset();
+        motor.setPower(power);
+    }
+
     /** Off right now, even in the middle of a spit. */
     public void stop() {
         state = State.OFF;

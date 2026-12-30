@@ -39,6 +39,10 @@ public final class Motor {
         hubReturns++;
     }
 
+    public static int getHubReturns() {
+        return hubReturns;
+    }
+
     /**
      * @param name     the name in the configuration. Blank means the robot doesn't have this motor.
      * @param coast    true to let it spin down freely, false to brake when the power is 0

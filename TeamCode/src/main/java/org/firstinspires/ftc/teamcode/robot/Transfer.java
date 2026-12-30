@@ -58,6 +58,12 @@ public final class Transfer {
         ballAtTrigger = false;
     }
 
+    /** Exactly this, nothing else. Only full power or off, because a stuck motor at part power freezes the hub. */
+    void runByHand(double power, boolean triggerOpen) {
+        state = power > 0 ? triggerOpen ? State.FEED : State.PICKUP : power < 0 ? State.OUT : State.OFF;
+        motor.setPower(Math.signum(power));
+    }
+
     /** Feed with this power instead of the one in Settings. 0 goes back to normal. Only for "Shooter Study". */
     public void setTestPower(double power) {
         testPower = power;

@@ -9,7 +9,7 @@ import java.util.*;
 public final class TunerSweep {
     static double ks0, kv0, ka0, kp0;
     public static void main(String[] a) throws Exception {
-        Measured.file = File.createTempFile("measured", ".txt"); Measured.file.delete();
+        Measured.file = bench.TempFolder.measured();
         ks0=Settings.Shooter.KS; kv0=Settings.Shooter.KV; ka0=Settings.Shooter.KA; kp0=Settings.Shooter.KP;
         for (boolean one : new boolean[]{a[0].equals("1")}) for (double inertia : new double[]{2.5e-4, 5e-4, 1e-3, 2e-3}) for (double rub : new double[]{0.01, 0.03}) for (double drag : new double[]{2e-5, 1e-4}) {
             Measured.forgetAll(); Settings.Shooter.KS=ks0; Settings.Shooter.KV=kv0; Settings.Shooter.KA=ka0; Settings.Shooter.KP=kp0;

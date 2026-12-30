@@ -282,7 +282,7 @@ public class TuneShots extends OpMode {
         result = String.format(java.util.Locale.US, "SAVED after %d balls. ballSpeedPerRpm = %.4f, launchAngle = %.1f degrees.\n"
                         + "Backup shots: straight %.0f RPM, corner %.0f RPM.", tuner.shots(), AimSettings.ballSpeedPerRpm,
                 Math.toDegrees(AimSettings.launchAngle), Settings.Spots.STRAIGHT[0],
-                (robot.turret.canTurn() ? Settings.Spots.HIVE_ON_LEFT : Settings.Spots.CORNER_NO_TURRET)[0]);
+                (robot.turret.canTurn() && !robot.turret.hasWires() ? Settings.Spots.HIVE_ON_LEFT : Settings.Spots.CORNER_NO_TURRET)[0]);
     }
 
     /** One of the backup shots: the wheel speed most likely to go in, and the turret angle. */

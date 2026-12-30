@@ -1,23 +1,22 @@
 package org.firstinspires.ftc.teamcode.robot;
 
-import com.qualcomm.robotcore.hardware.CRServo;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.teamcode.Settings;
 
-import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /**
- * Points the shooter. Works with a motor, with a servo, or with no turret at all (then the whole
- * robot turns instead).
+ * Points the shooter. Ours turns on two spinning servos with position wires (see TurretServos). It also works with a motor, with a
+ * normal servo, or with no turret at all. Then the whole robot turns instead, and getOutOfReach() is how far.
  *
- * Our turret turns on two spinning servos right now. Nothing can tell us where they point, so for this code that's
- * "no turret at all". It has to face the front, and getOutOfReach() is how far the robot has to turn.
+ * Our servos don't get used until "Turret Servo Check" has set them up. Until then it's "no turret at all", and the turret has to
+ * face the front.
  *
- * An encoder only knows how far it turned, not where it started. So the turret has to face the
+ * The rest of this is about a turret with a MOTOR. An encoder only knows how far it turned, not where it started. So the turret has to face the
  * front the first time you press INIT after turning the robot on. After that it remembers where
  * front is, for every program, until the robot is turned off. If it ever gets it wrong, turn the
  * turret to the front by hand and hold A for a second during INIT (that calls setFrontHere).
@@ -31,7 +30,8 @@ import java.util.List;
 public final class Turret {
     private final Motor motor;              // null if it isn't a motor
     private final Servo servo;              // null if it isn't a servo
-    private final List<CRServo> holdStill = new ArrayList<>();      // the two spinning servos, only if HOLD_TURRET_STILL is on
+    private final TurretServos spinners;    // our two spinning servos. null until they've been checked
+    private final TurretServos holdStill;   // the same two, if all they have to do is stand still (HOLD_TURRET_STILL). Or null
     private double frontTicks;              // what the encoder reads when the turret faces the front
     private double angle;
     private double rate;
@@ -65,25 +65,18 @@ public final class Turret {
         }
         motor = foundMotor;
         servo = foundServo;
-        if (Settings.Turret.HOLD_TURRET_STILL) {
-            findSpinner(hardwareMap, Settings.Names.TURRET_SPIN_1, problems);
-            findSpinner(hardwareMap, Settings.Names.TURRET_SPIN_2, problems);
-        }
+        boolean useThem = motor == null && servo == null && Settings.Turret.SERVOS_CHECKED;
+        TurretServos found = useThem || Settings.Turret.HOLD_TURRET_STILL ? new TurretServos(hardwareMap, problems) : null;
+        spinners = useThem && !found.areMissing() ? found : null;
+        holdStill = spinners == null ? found : null;
         if (motor != null) findFront();
-    }
-
-    private void findSpinner(HardwareMap hardwareMap, String name, List<String> problems) {
-        if (name.isEmpty()) return;
-        CRServo spinner = hardwareMap.tryGet(CRServo.class, name);
-        if (spinner == null) problems.add("No spinning servo called \"" + name + "\"");
-        else holdStill.add(spinner);
     }
 
     /** Use the front we remember, unless it makes no sense. */
     private void findFront() {
         frontTicks = MatchMemory.turretFrontTicks;
         double before = MatchMemory.turretLastTicks;
-        look(0);
+        look(0, null, 0, true);
         boolean firstTime = Double.isNaN(frontTicks);
         // "Restart Robot" sets every encoder back to 0, but this app keeps running and remembers the old numbers. The
         // turret itself didn't move, so it's still at the angle we saw last.
@@ -92,7 +85,7 @@ public final class Turret {
             frontTicks -= before;
             restartedAt = before;
             MatchMemory.turretFrontTicks = frontTicks;
-            look(0);
+            look(0, null, 0, true);
             frontProblem = "The robot restarted. If the turret's angle here is wrong, turn it to the front by hand, then HOLD A for a second during INIT.";
         }
         boolean possible = Math.toDegrees(angle) > Settings.Turret.MIN_DEGREES - 15
@@ -108,8 +101,9 @@ public final class Turret {
         }
     }
 
-    /** The turret is facing the front right now. */
+    /** The turret is facing the front right now. (Our servos know that by themselves. They only ask when they aren't sure.) */
     public void setFrontHere() {
+        if (spinners != null) spinners.someoneChecked();
         if (motor == null) return;
         frontTicks = motor.getTicks();
         MatchMemory.turretFrontTicks = frontTicks;
@@ -128,6 +122,7 @@ public final class Turret {
         broken = false;
         MatchMemory.turretBroke = false;
         pushedFor = 0;
+        if (spinners != null) spinners.tryAgain();
     }
 
     /**
@@ -176,9 +171,19 @@ public final class Turret {
         targetRate = 0;
     }
 
-    /** Read the angle. Call once per loop before anything uses it. */
-    public void look(double dt) {
-        if (motor != null) {
+    /**
+     * Read the angle. Call once per loop before anything uses it.
+     *
+     * @param analogVolts what the hubs' analog sockets say. Only our servos' position wires use them
+     * @param secondsOld  how long ago they said it
+     * @param everyHub    false while one of the hubs doesn't answer
+     */
+    public void look(double dt, double[] analogVolts, double secondsOld, boolean everyHub) {
+        if (spinners != null) {
+            spinners.look(analogVolts, secondsOld, everyHub);
+            angle = Math.toRadians(spinners.getDegrees());
+            rate = Math.toRadians(spinners.getDegreesPerSecond());
+        } else if (motor != null) {
             double radiansPerTick = 2 * Math.PI / Settings.Turret.TICKS_PER_TURN;
             double newTicks = motor.getTicks();
             if (restartedAt != 0 && !asked && Math.abs(lastReading) < 3 && Math.abs(newTicks - restartedAt) < 3) {
@@ -215,8 +220,12 @@ public final class Turret {
 
     /** Move toward the target. Call once per loop, only while the match is running. */
     public void act() {
-        // Power 0 makes them hold still. Without it they're limp. (The SDK only sends the same power twice a second, so this is cheap.)
-        for (CRServo spinner : holdStill) spinner.setPower(0);
+        if (holdStill != null) holdStill.setPower(0);       // power 0 makes them hold still. Without it they're limp
+        if (spinners != null) {
+            if (asked) spinners.turnTo(Math.toDegrees(target), Math.toDegrees(targetRate));
+            else spinners.setPower(0);
+            return;
+        }
         // If we can't tell where it points, the next program can't either. (With the turret left out, we don't know anything new.)
         if (motor != null) MatchMemory.turretBroke = isBroken();
         if (!asked) return;
@@ -257,8 +266,9 @@ public final class Turret {
                 + Settings.Turret.KS * Math.max(-1, Math.min(1, offDegrees / 0.7));
     }
 
-    /** Let go. */
+    /** Stop turning. */
     public void stop() {
+        if (spinners != null && asked) spinners.setPower(0);
         if (motor != null) motor.setPower(0);
     }
 
@@ -276,9 +286,19 @@ public final class Turret {
         return !canTurn() || Math.abs(target - angle) < Math.toRadians(Settings.Turret.READY_DEGREES);
     }
 
-    /** True if it was pushing and the encoder didn't move, or the encoder jumped to 0. It's off now, and the whole robot turns to aim. */
+    /** True for our two servos. */
+    public boolean hasWires() {
+        return spinners != null;
+    }
+
+    /** The program is over, so remember where it points. */
+    public void remember() {
+        if (spinners != null) spinners.saveAngle();
+    }
+
+    /** True if it was pushing and it didn't turn, or we don't know where it points. It's off now, and the whole robot turns to aim. */
     public boolean isBroken() {
-        return broken || lost;
+        return broken || lost || spinners != null && !spinners.canTurn();
     }
 
     /**
@@ -289,9 +309,17 @@ public final class Turret {
         return outOfReach;
     }
 
-    /** Why the front might be wrong, for the Driver Station. Blank if it's fine. */
-    public String getFrontProblem() {
-        return frontProblem;
+    /** Where it points, for the Driver Station during INIT. */
+    public String describe() {
+        double degrees = Math.toDegrees(angle);
+        if (spinners == null) return String.format(Locale.US, "%.0f degrees. If it's really facing FRONT, HOLD A for a second.", degrees);
+        return String.format(Locale.US, "points %.0f degrees to its %s", Math.abs(degrees), degrees < 0 ? "RIGHT" : "LEFT");
+    }
+
+    /** What's wrong with it, for the Driver Station. Blank if it's fine. */
+    public String getProblem() {
+        if (spinners != null) return spinners.getProblem();
+        return isBroken() ? "The turret isn't moving, or its encoder stopped or started over. It's off, and the whole robot turns to aim. " + frontProblem : frontProblem;
     }
 
     public double getAngle() {
@@ -308,12 +336,12 @@ public final class Turret {
 
     /** The farthest right it can point, in radians. If it can't turn, this and getMax() are the one way it does point. */
     public double getMin() {
-        return canTurn() ? Math.toRadians(Settings.Turret.MIN_DEGREES) : (isBroken() ? angle : 0);
+        return canTurn() ? Math.toRadians(spinners != null ? Settings.Turret.SERVO_RIGHT_END : Settings.Turret.MIN_DEGREES) : (isBroken() ? angle : 0);
     }
 
     /** The farthest left it can point. */
     public double getMax() {
-        return canTurn() ? Math.toRadians(Settings.Turret.MAX_DEGREES) : (isBroken() ? angle : 0);
+        return canTurn() ? Math.toRadians(spinners != null ? Settings.Turret.SERVO_LEFT_END : Settings.Turret.MAX_DEGREES) : (isBroken() ? angle : 0);
     }
 
     /** False if there's no turret, or it broke, or it's switched off. Then the whole robot turns to aim. */
@@ -323,6 +351,6 @@ public final class Turret {
 
     /** True if there's no turret, or it wasn't found. */
     public boolean isMissing() {
-        return motor == null && servo == null;
+        return motor == null && servo == null && spinners == null;
     }
 }

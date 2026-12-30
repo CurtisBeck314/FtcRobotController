@@ -17,7 +17,7 @@ public final class Try {
     public static void main(String[] a) {
         boolean blue = a.length > 0 && a[0].equals("blue"); int plan = a.length > 1 ? Integer.parseInt(a[1]) : 2; boolean second = a.length > 2 && a[2].equals("second");
         MatchMemory.forget(); Tele.nameTheTurret();
-        PretendRobot r = new PretendRobot(3); Match m = new Match(r);
+        PretendRobot r = Tele.newRobot(3); Match m = new Match(r);
         r.setAlliance(!blue); r.onBoard = 4;
         double sx = second ? -10.5 : -13, sy = second ? 61.4 : -61.4, sd = second ? -90 : 90;
         r.place(blue ? -sx : sx, blue ? -sy : sy, blue ? sd + 180 : sd);

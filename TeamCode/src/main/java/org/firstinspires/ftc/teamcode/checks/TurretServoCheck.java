@@ -4,6 +4,7 @@ import com.qualcomm.hardware.lynx.LynxModule;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.CRServo;
+import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.PwmControl;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
@@ -32,6 +33,8 @@ import java.util.Locale;
  *                      After about 4 seconds it stops by itself and says if the servo SPINS or GOES TO ONE SPOT.
  *   D-pad right        do the same with the second servo, then with BOTH.
  *   X, then hold A     SWEEP: left and right at four speeds. Let go of A and it stops.
+ *   X, then hold A     SET UP: one slow turn, and then the turret aims at a few angles, the way TeleOp does (see TurretSetUp). If that
+ *                      goes well it saves everything, and from then on TeleOp and Auto aim with the turret.
  *
  *   B is the same as A, but backward.
  *   Hold Y: stand still. D-pad up/down moves the middle, for a servo that creeps while you hold Y.
@@ -45,7 +48,7 @@ import java.util.Locale;
  * Only the servo you picked gets a signal. The other one is limp, so they can't fight. The position wires go into the ANALOG
  * sockets of a hub. This program reads all of those, so they don't need a name in the configuration.
  *
- * It doesn't change any settings. Every loop goes into a file on the robot (biobuzz/turret-....csv).
+ * Only SET UP changes settings. Every loop goes into a file on the robot (biobuzz/turret-....csv).
  */
 @TeleOp(name = "Turret Servo Check", group = "2 Tests")
 public class TurretServoCheck extends OpMode {
@@ -79,7 +82,8 @@ public class TurretServoCheck extends OpMode {
     private static final int FIND = 0;
     private static final int NUDGE = 1;
     private static final int SWEEP = 2;
-    private static final String[] WHAT = {"TEST IT", "NUDGE", "SWEEP left and right"};
+    private static final int SET_UP = 3;
+    private static final String[] WHAT = {"TEST IT", "NUDGE", "SWEEP left and right", "SET UP for TeleOp and Auto"};
 
     private final String[] names = {Settings.Names.TURRET_SPIN_1, Settings.Names.TURRET_SPIN_2, "BOTH"};
     private final CRServo[] servos = new CRServo[2];
@@ -112,6 +116,13 @@ public class TurretServoCheck extends OpMode {
     private double movingFrom;
     private double timedAt = Double.NaN;                        // when the sweep passed the first of its two marks
     private double timedFrom;
+    private boolean sweptBoth;                                  // the speeds are from both servos together
+    // How late are the servos? The turret turns around a moment after we tell it to
+    private double toldAt = Double.NaN;                         // when we told it to turn around
+    private double farthestWay, farthestAt;
+    private double lateSum;
+    private int lateCount;
+    private TurretSetUp setUp;                                  // null until somebody starts SET UP
 
     private boolean holding;                                    // Y is down
     private final ElapsedTime sinceHold = new ElapsedTime();
@@ -124,7 +135,7 @@ public class TurretServoCheck extends OpMode {
     private final double[] from = new double[8];                // where each one was when a servo last had power. The rest was by hand
     private final double[] farthest = new double[8];               // the farthest it went from there. Can be + or -
     private int wire = -1;                                      // the one we use. -1 until somebody moved it by hand
-    private String secondWire = "";
+    private int second = -1;                                    // another one that moves with it
     private int leftIsUp;                                       // 1 if its number goes up when the turret turns left. 0 if we don't know
     private final ElapsedTime sinceServo = new ElapsedTime();
     private final ElapsedTime sinceLook = new ElapsedTime();
@@ -169,10 +180,11 @@ public class TurretServoCheck extends OpMode {
         findWireByHand();
         readButtons();
 
-        if (going != 0) push();
+        if (going != 0 && what == SET_UP) setUpTask();
+        else if (going != 0) push();
         holdStill(gamepad1.y && going == 0);
 
-        for (int i = 0; i < 2; i++) {
+        for (int i = 0; i < 2 && !(going != 0 && what == SET_UP); i++) {
             boolean mine = picked == i || picked == BOTH;
             if (mine && going != 0) run(i, middle[i] + power * going * (picked == BOTH ? wayForBoth(i) : 1));
             else if (mine && holding) run(i, middle[i]);
@@ -224,6 +236,10 @@ public class TurretServoCheck extends OpMode {
         }
         going = way;
         withA = way == 1;
+        if (what == SET_UP) {
+            startSetUp();
+            return;
+        }
         power = !knowsAngle() ? blind[picked] : what == FIND ? FIRST_POWER : what == NUDGE ? nudgePower() : SWEEP_POWERS[0];
         findStep = 0;
         sincePush.reset();
@@ -233,7 +249,11 @@ public class TurretServoCheck extends OpMode {
         sweepStep = 0;
         timedAt = Double.NaN;
         result = "";
-        for (int i = 0; i < speeds.length; i++) if (what == SWEEP) speeds[i] = 0;
+        if (what != SWEEP) return;
+        for (int i = 0; i < speeds.length; i++) speeds[i] = 0;
+        sweptBoth = false;
+        toldAt = Double.NaN;
+        lateSum = lateCount = 0;
     }
 
     private String whyNot() {
@@ -243,6 +263,11 @@ public class TurretServoCheck extends OpMode {
         if (what == SWEEP) {
             if (!knowsAngle()) return "SWEEP needs a position wire that works.";
             if (!kind[picked].equals("SPINS")) return "SWEEP is only for a servo that SPINS. First TEST IT (press X (square)).";
+        }
+        if (what == SET_UP) {
+            if (picked != BOTH || !sweptBoth) return "First SWEEP with BOTH (D-pad right).";
+            if (!kind[0].equals("SPINS") || !kind[1].equals("SPINS") || !kind[BOTH].equals("SPINS")) return "Not until both servos SPIN.";
+            if (leftOnA[0] == 0 || leftOnA[1] == 0) return "First TEST IT with each servo alone.";
         }
         return "";
     }
@@ -324,6 +349,7 @@ public class TurretServoCheck extends OpMode {
             stopPushing("It got STUCK, or the wire came out.");
             return;
         }
+        measureLate(seconds);
         int row = sweepStep / 2;
         boolean left = sweepStep % 2 == 0;
         double toward = row >= SWEEP_POWERS.length ? -90 : left ? turretDegrees() : -turretDegrees();
@@ -338,11 +364,14 @@ public class TurretServoCheck extends OpMode {
             movingFrom = servoDegrees();
             lastSeenMoving = seconds;
             sweepStep++;
+            toldAt = farthestAt = seconds;
+            farthestWay = toward;
             row = sweepStep / 2;
             left = !left;
         }
         boolean goHome = row >= SWEEP_POWERS.length;        // the last step: slowly back to the front
         if (goHome && turretDegrees() > -4) {
+            sweptBoth = picked == BOTH;
             stopPushing("SWEEP is done.");
             return;
         }
@@ -352,7 +381,56 @@ public class TurretServoCheck extends OpMode {
         else going = left ? 1 : -1;
     }
 
+    /** We told it to turn around. How long does it still go the old way? */
+    private void measureLate(double seconds) {
+        if (Double.isNaN(toldAt)) return;
+        double way = sweepStep % 2 == 1 ? turretDegrees() : -turretDegrees();       // the old way is +
+        if (way > farthestWay) {
+            farthestWay = way;
+            farthestAt = seconds;
+        } else if (way < farthestWay - 3) {
+            lateSum += farthestAt - toldAt;
+            lateCount++;
+            toldAt = Double.NaN;
+        }
+    }
+
+    private void startSetUp() {
+        double[] front = new double[8];
+        for (int w = 0; w < 4 * Math.min(2, hubs.size()); w++) front[socket(w)] = wires[w].getFirstVolts();
+        double late = lateCount == 0 ? 0.06 : 1.2 * lateSum / lateCount;
+        setUp = new TurretSetUp(hardwareMap, socket(wire), second < 0 ? -1 : socket(second), front, leftIsUp > 0, second >= 0 && farthest[second] > 0,
+                new boolean[]{leftOnA[0] < 0, leftOnA[1] < 0}, sweepPower, speeds, startPower[BOTH], late);
+        result = "";
+    }
+
+    private void setUpTask() {
+        double[] volts = new double[8];
+        java.util.Arrays.fill(volts, Double.NaN);
+        for (int w = 0; w < 4 * Math.min(2, hubs.size()); w++) volts[socket(w)] = wires[w].getVolts();
+        double push = setUp.loop(clock.seconds(), turretDegrees(), volts);
+        if (!setUp.getResult().isEmpty()) {
+            stopPushing(setUp.getResult());
+            return;
+        }
+        if (Double.isNaN(push)) {               // the real aiming code turns the servos now
+            power = sent[0] = sent[1] = setUp.getPower();
+            return;
+        }
+        power = Math.abs(push);
+        for (int i = 0; i < 2; i++) run(i, push * leftOnA[i]);
+    }
+
+    /** The way Settings counts the sockets: 0 to 3 on the Control Hub, 4 to 7 on the Expansion Hub. */
+    private int socket(int w) {
+        return (hubs.get(w / 4).isParent() ? 0 : 4) + w % 4;
+    }
+
     private void stopPushing(String why) {
+        if (what == SET_UP && setUp != null) {
+            setUp.stop();
+            for (CRServo servo : servos) servo.setDirection(DcMotorSimple.Direction.FORWARD);       // the way this check has it
+        }
         going = 0;
         power = 0;
         mustLetGo = true;
@@ -451,7 +529,7 @@ public class TurretServoCheck extends OpMode {
         if (wire >= 0 && wires[wire].getJumps() > 0) {
             wire = -1;                          // loose. Another one might still work
             leftIsUp = 0;
-            secondWire = "";
+            second = -1;
             if (going != 0) stopPushing("The position wire jumped. It's loose.");
         }
     }
@@ -475,7 +553,7 @@ public class TurretServoCheck extends OpMode {
         if (wire < 0 || Math.abs(from[wire] + farthest[wire] - servoDegrees()) < BY_HAND / 2) return;
         leftIsUp = farthest[wire] > 0 ? 1 : -1;
         for (int i = 0; i < 8; i++) {
-            if (i != wire && wires[i].getJumps() == 0 && Math.abs(farthest[i]) > 0.8 * Math.abs(farthest[wire])) secondWire = ", and " + wireName(i) + " says the same";
+            if (i != wire && wires[i].getJumps() == 0 && Math.abs(farthest[i]) > 0.8 * Math.abs(farthest[wire])) second = i;
         }
     }
 
@@ -566,7 +644,8 @@ public class TurretServoCheck extends OpMode {
         if (goesToOneSpot(0) || goesToOneSpot(1)) return "a servo here isn't set up for spinning. Send Claude a photo of this screen, then press STOP.";
         if (picked == 1) return "D-pad right for BOTH, then hold A (cross).";
         if (!kind[BOTH].equals("SPINS")) return "send Claude a photo of this screen, then press STOP.";
-        if (speeds[speeds.length - 1] > 0) return "done. Send Claude a photo of this screen, then press STOP.";
+        if (setUp != null && setUp.isDone()) return "done. The turret should face the exact FRONT now. If it does, press STOP. TeleOp and Auto aim with the turret from now on.";
+        if (sweptBoth) return what == SET_UP ? "hold A (cross) for about 15 seconds. Hands away: it goes 65 degrees to the right and 118 to the left." : "send Claude a photo of this screen. Then press X (square) until it says SET UP.";
         return what == SWEEP ? "hold A (cross) until it says SWEEP is done. Hands away from the turret." : "press X (square) until it says SWEEP.";
     }
 
@@ -577,7 +656,7 @@ public class TurretServoCheck extends OpMode {
             telemetry.addLine(String.format(Locale.US, "The turret went %.0f degrees   (%s). Now back to the front.", Math.abs(farthest[wire]) / SERVO_TURNS, wireName(wire)));
         } else {
             telemetry.addLine(String.format(Locale.US, "The turret is %.0f degrees to its %s   (%s%s)", Math.abs(turretDegrees()),
-                    turretDegrees() < 0 ? "RIGHT" : "LEFT", wireName(wire), secondWire.isEmpty() ? ", the only one that works" : secondWire));
+                    turretDegrees() < 0 ? "RIGHT" : "LEFT", wireName(wire), second < 0 ? ", the only one that works" : ", and " + wireName(second) + " says the same"));
         }
         for (int h = 0; h < Math.min(2, hubs.size()); h++) {
             StringBuilder line = new StringBuilder(hubs.get(h).isParent() ? "Control Hub" : "Expansion Hub").append(" analog 0 to 3:");
@@ -588,6 +667,7 @@ public class TurretServoCheck extends OpMode {
 
     @Override
     public void stop() {
+        if (setUp != null) setUp.stop();
         for (int i = 0; i < 2; i++) goLimp(i);
         if (file == null) return;
         try {

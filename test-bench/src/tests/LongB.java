@@ -10,7 +10,7 @@ import java.util.*;
 /** 115 seconds of driving around with B on while balls keep coming. java.sh tests.LongB seed [balls take this many joules] */
 public final class LongB {
     public static void main(String[] a) throws Exception {
-        Measured.file = File.createTempFile("measured", ".txt"); Measured.file.delete(); MatchMemory.forget();
+        Measured.file = bench.TempFolder.measured(); MatchMemory.forget();
         Settings.Shooter.KV = 0.00195; Settings.Shooter.KA = 0.00215; Settings.Counting.RPM_PER_BALL = Integer.getInteger("bite", 55); Settings.Counting.BITE_TO_COUNT = Double.parseDouble(System.getProperty("need", "0.6"));
         long seed = Long.parseLong(a[0]); Tele.scene(seed, true, -30, -50, 90, 0); PretendRobot p = Tele.p; Match m = Tele.m; Robot r = Tele.r; MainTeleOp op = Tele.op; if (a.length > 1) p.ballJoules = Double.parseDouble(a[1]);
         if (Boolean.getBoolean("tuned")) {      // the numbers "2 Shooter Tuner" would find

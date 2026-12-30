@@ -15,6 +15,9 @@ import org.firstinspires.ftc.teamcode.shared.Snapshot;
  * Switches.SMART_AIM = false goes back to SimpleAim and its distance table.
  */
 public final class SmartAim {
+    /** A guess: how many seconds a turret with a motor is behind its orders. */
+    private static final double MOTOR_LAG = 0.06;
+
     private final Aimer aimer;
     private boolean sure;
 
@@ -32,6 +35,9 @@ public final class SmartAim {
     /** Fills in the plan. Returns false if there's no shot from here, and plan.reason says why. */
     public boolean solve(Snapshot now, ShotPlan plan, Turret turret) {
         copyFromSettings();
+        // Our two servos get their power from TurretPower. That one already looks ahead, so the aim doesn't have to.
+        AimSettings.turretLag = turret.hasWires() ? 0 : MOTOR_LAG;
+        AimSettings.turretSettle = turret.hasWires() ? 1 / Settings.Turret.SERVO_PULL : MOTOR_LAG;
         AimSettings.turretMin = turret.getMin();
         AimSettings.turretMax = turret.getMax();
         aimer.trimSpeed = Settings.Shooter.SPEED_TRIM;

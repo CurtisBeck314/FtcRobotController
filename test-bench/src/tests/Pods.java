@@ -8,7 +8,7 @@ import static tests.Tele.*;
 /** Does autonomous notice a dead pod, at every speed, and never blame a good one? -Drub=2 makes the robot harder to push. */
 public final class Pods {
     public static void main(String[] a) throws Exception {
-        Measured.file = File.createTempFile("measured", ".txt"); Measured.file.delete(); Broken.rememberSettings(); double rub = Double.parseDouble(System.getProperty("rub", "1"));
+        Measured.file = bench.TempFolder.measured(); Broken.rememberSettings(); double rub = Double.parseDouble(System.getProperty("rub", "1"));
         for (double speed : new double[]{8, 12, 15, 20, 30, 45, 60}) for (int kind = 0; kind < 3; kind++) {
             StringBuilder out = new StringBuilder(); final int k = kind; boolean hit = false; int blamed = 0, parked = 0, times = 0;
             for (int plan = 0; plan < 4; plan++) for (int side = 0; side < 2; side++) {

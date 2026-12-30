@@ -10,7 +10,7 @@ import static tests.Tele.*;
 /** The longest autonomous with one thing going wrong at a random time. java.sh tests.LongAutoTrouble from to */
 public final class LongAutoTrouble {
     public static void main(String[] a) throws Exception {
-        Measured.file = File.createTempFile("measured", ".txt"); Measured.file.delete(); Broken.rememberSettings();
+        Measured.file = bench.TempFolder.measured(); Broken.rememberSettings();
         String[] names = {"nothing", "pinpoint gone 1 s", "pinpoint gone for good", "pinpoint blink", "pinpoint 0,0,0", "pinpoint jump", "hub silent 0.6 s", "someone in the way 3 s", "shooter encoder dead", "intake never picks up", "stuck 1 s", "no turret", "slow 25 in/s", "one ball sticks"};
         int[][] n = new int[names.length][6]; int plan = Integer.getInteger("plan", 4);
         for (int i = Integer.parseInt(a[0]); i < Integer.parseInt(a[1]); i++) {

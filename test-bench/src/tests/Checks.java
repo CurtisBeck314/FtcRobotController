@@ -18,7 +18,7 @@ public final class Checks {
     static void screen(String title) { System.out.println("--- " + title); for (String s : m.screen) System.out.println("   | " + s.replace("\n", "\n   | ")); if (!p.broken.isEmpty()) System.out.println("   RULES BROKEN " + p.broken); }
 
     public static void main(String[] a) throws Exception {
-        Measured.file = File.createTempFile("measured", ".txt"); Measured.file.delete();
+        Measured.file = bench.TempFolder.measured();
         String which = a.length > 0 ? a[0] : "all"; long seed = a.length > 1 ? Long.parseLong(a[1]) : 1;
         switch (which) {
             case "shooter": {

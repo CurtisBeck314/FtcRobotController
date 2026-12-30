@@ -65,6 +65,7 @@ public final class Robot {
     private final ElapsedTime sinceBattery = new ElapsedTime();
     private final ElapsedTime sinceFeedStarted = new ElapsedTime();
     private final ElapsedTime sinceFed = new ElapsedTime(0);
+    private final ElapsedTime sinceNotPushingOut = new ElapsedTime();
     private final ElapsedTime sinceWantedToFeed = new ElapsedTime(0);
     private final SimpleAim simpleAim = new SimpleAim();
     private final SmartAim smartAim = new SmartAim();
@@ -79,6 +80,7 @@ public final class Robot {
     private boolean turretWasBroken;        // the last time every hub answered
     private int lastOnBoard;
     private double sinceReading;            // seconds since the hubs last gave us real numbers
+    private final double[] analogVolts = new double[8];     // 0 to 3 are on the Control Hub, 4 to 7 on the Expansion Hub
     private boolean readTransferNext;
     private boolean shotNow;
     private boolean ballInNow;
@@ -97,6 +99,10 @@ public final class Robot {
     private Intake.Ask intakeAsk = Intake.Ask.OFF;
     private boolean feedAnyway;
     private boolean feedSoon;
+    private boolean byHand;                 // "Feed Study" says exactly what the intake and the transfer do
+    private double handIntake;
+    private double handTransfer;
+    private boolean handTrigger;
     private double wheelRpm;
     private double hoodPosition;
 
@@ -117,7 +123,7 @@ public final class Robot {
         trigger = new Trigger(hardwareMap, problems);       // this closes it. Nothing else moves until START
         shooter = new Shooter(hardwareMap, problems);
         turret = new Turret(hardwareMap, problems);
-        if (turret.isMissing()) problems.add("Not using a turret, so the whole robot will turn to aim.");
+        if (turret.isMissing()) problems.add("Not using the turret, so the whole robot will turn to aim.");
 
         now.mode = programName;
         live.start(hardwareMap, programName);
@@ -179,7 +185,7 @@ public final class Robot {
         if (!gamepad.a || gamepad.start) sinceNotA.reset();
         if (!turret.isMissing()) {
             if (sinceNotA.seconds() > 1.0) turret.setFrontHere();
-            telemetry.addData("Turret", "%.0f degrees. If it's really facing FRONT, HOLD A for a second.", Math.toDegrees(turret.getAngle()));
+            telemetry.addData("Turret", turret.describe());
         }
         showWarnings(telemetry);
     }
@@ -220,8 +226,14 @@ public final class Robot {
         // One message to each hub gets every encoder and speed. If a hub didn't answer, the SDK hands us
         // zeros, and a turret that thinks it's at 0 would swing. So on that loop, change nothing.
         hubsAnswered = true;
+        boolean everyHub = true;
+        double wiresAt = time;
         for (LynxModule hub : hubs) {
-            if (hub.getBulkData().isFake()) hubsAnswered = false;
+            LynxModule.BulkData data = hub.getBulkData();
+            if (data.isFake()) hubsAnswered = everyHub = false;
+            if (hub.isParent()) wiresAt = clock.seconds();
+            // The same message also has the analog sockets, so the turret's position wires cost no extra time.
+            for (int i = 0; i < 4; i++) analogVolts[(hub.isParent() ? 0 : 4) + i] = data.isFake() ? Double.NaN : data.getAnalogInputVoltage(i);
         }
         // After a silence, the shooter has to know how long it was, or it thinks the wheel is still going the old speed.
         sinceReading += dt;
@@ -247,7 +259,7 @@ public final class Robot {
         // The shooter goes first, because its math needs even timing. It reads the speed and sets the
         // power in one go. Its target is 0 until a program asks for something, so nothing moves in INIT.
         // The battery gets read more while shooting, because the voltage dips and we'd mistake it for a ball.
-        double wait = feedingLately ? 0 : 0.1;
+        double wait = feedingLately || byHand ? 0 : 0.1;
         if (battery != null && sinceBattery.seconds() > wait) {
             double volts = battery.getVoltage();
             if (volts > 6) now.batteryVolts = volts;    // a hub that isn't answering says 0
@@ -257,8 +269,7 @@ public final class Robot {
         int cameIn = 0;
         if (hubsAnswered) {
             // (A dead hub says 0 for everything, and that would look like shots.)
-            shotNow = shooter.update(shooterDt, now.batteryVolts, feedingLately && !hubDead);
-            turret.look(dt);
+            shotNow = shooter.update(shooterDt, now.batteryVolts, feedingLately && !hubDead && !byHand, !byHand);
             // While we're feeding with the robot parked, balls moving from the intake to the transfer
             // also slow the intake. Those were already counted, unless we thought we were out.
             boolean ourOwn = shooting.isFeeding() && intakeAsk == Intake.Ask.OFF && balls.getOnBoard() > 0;
@@ -268,6 +279,8 @@ public final class Robot {
             transfer.update(!intake.hasNoEncoder());
             cameIn = countCheck.check(balls.getOnBoard(), bump, intake, transfer) - balls.getOnBoard();
         }
+        // Our turret's position wires can miss a loop. A turret motor's encoder can't, because 0 would look like a place.
+        if (hubsAnswered || turret.hasWires()) turret.look(dt, analogVolts, clock.seconds() - wiresAt, everyHub);
         position.update(drive.getEffort(), drive.getExpectedMotion(position.getPose().heading));
         ballInNow = cameIn > 0;
         balls.update(cameIn, shotNow, isFeeding(), !shooter.getWheel().isEncoderDead());
@@ -288,7 +301,11 @@ public final class Robot {
 
     /** Nice to see in practice when something rubs or jams. Each reading costs 2 ms, so only now and then. */
     private void readAmps() {
-        if (Settings.Switches.COMPETITION || isFeeding() || sinceAmps.seconds() < 0.25) return;
+        if (byHand && sinceAmps.seconds() > 0.04) {
+            sinceAmps.reset();
+            now.transferAmps = transfer.getAmps();
+        }
+        if (Settings.Switches.COMPETITION || byHand || isFeeding() || sinceAmps.seconds() < 0.25) return;
         sinceAmps.reset();
         readTransferNext = !readTransferNext;
         if (readTransferNext) now.transferAmps = transfer.getAmps();
@@ -438,6 +455,21 @@ public final class Robot {
         feedSoon = on;
     }
 
+    /**
+     * Run the intake and the transfer with exactly these powers, with the trigger open or closed. Nothing stops at four, waits for
+     * the trigger, or counts shots. Only for "Feed Study". Call stopByHand() to go back to normal.
+     */
+    public void runByHand(double intakePower, double transferPower, boolean triggerOpen) {
+        byHand = true;
+        handIntake = intakePower;
+        handTransfer = transferPower;
+        handTrigger = triggerOpen;
+    }
+
+    public void stopByHand() {
+        byHand = false;
+    }
+
     /** We've been feeding and nothing comes out. Until the trigger is open that can't be true yet, it's still about last time. */
     private boolean isOutOfBalls() {
         return isFeeding() && balls.isEmpty();
@@ -477,13 +509,22 @@ public final class Robot {
         shooter.setTarget(wheelRpm);
         shooter.setHood(hoodPosition);
         if (!now.poseGood) turret.stopFollowing();
-        if (hubsAnswered) turret.act();
+        if (hubsAnswered || turret.hasWires()) turret.act();
         else turret.stop();         // it can't see where it is, so don't let it keep turning
 
         // The trigger opens as soon as somebody asks to shoot, because that takes a moment. It stays open until they stop
         // asking. But not while the intake is pulling balls in, because then they'd run right into the wheel. So
         // then it stays closed until the shot is ready. (Half a second between two balls still counts as shooting.)
         boolean wantToFeed = wantsToFeed();
+        if (byHand) {
+            trigger.setOpen(handTrigger);
+            intake.runByHand(handIntake);
+            transfer.runByHand(handTransfer, handTrigger);
+            feedingBefore = false;
+            live.timer().did("write motors");
+            live.update(now);
+            return;
+        }
         if (wantToFeed) sinceWantedToFeed.reset();
         boolean askedToShoot = feedAnyway || feedSoon || shooting.isOn();
         boolean pullingIn = intake.getState() == Intake.State.IN;
@@ -508,6 +549,9 @@ public final class Robot {
             ask = firstIsOut ? Intake.Ask.ANYWAY : Intake.Ask.OFF;
         }
         intake.update(ask, balls.isFull());
+        // Pushing out always empties the robot, whichever program asked for it.
+        if (intakeAsk != Intake.Ask.OUT) sinceNotPushingOut.reset();
+        else if (sinceNotPushingOut.seconds() > Settings.Intake.PUSH_OUT_SECONDS) balls.setOnBoard(0);
 
         transfer.setBattery(now.batteryVolts);
         if (feeding) transfer.setState(Transfer.State.FEED);
@@ -527,12 +571,11 @@ public final class Robot {
         if (!Settings.Position.CHECKED && !position.isMissing()) {
             all.add("The robot won't use its position until you do parts 1 and 2 of \"5 Position Check\".");
         }
-        if (!turret.getFrontProblem().isEmpty()) all.add(turret.getFrontProblem());
+        if (!turret.getProblem().isEmpty()) all.add(turret.getProblem());
         if (Settings.Position.CHECKED && !position.isMissing() && Settings.Position.FORWARD_POD_LEFT_MM == 0
                 && Settings.Position.SIDEWAYS_POD_FORWARD_MM == 0) {
             all.add("Do part 3 of \"5 Position Check\". Until then, the position can be off by many inches after the robot turns.");
         }
-        if (turret.isBroken()) all.add("The turret isn't moving, or its encoder stopped or started over. It's off, and the whole robot turns to aim.");
         if (intake.isJammed()) all.add("INTAKE JAMMED. Push the balls out with the left bumper.");
         if (shooter.getWheel().isEncoderDead()) all.add("The shooter's encoder isn't moving. Using plain power, and shots aren't counted.");
         else if (shooter.getWheel().isUsingOtherEncoder()) {
@@ -549,6 +592,7 @@ public final class Robot {
     /** Everything off, right now. */
     public void stop() {
         drivePowers(0, 0, 0);
+        stopByHand();
         stopShooting();
         setFeedAnyway(false);
         setFeedSoon(false);
@@ -559,8 +603,9 @@ public final class Robot {
         transfer.setState(Transfer.State.OFF);
         trigger.setOpen(false);
         turret.stop();
+        turret.remember();
         shooter.setTarget(0);
-        shooter.update(0.01, now.batteryVolts, false);
+        shooter.update(0.01, now.batteryVolts, false, true);
         live.stop();
     }
 
@@ -580,7 +625,8 @@ public final class Robot {
     }
 
     /**
-     * We fed a ball and didn't feel it leave. Count it anyway, so it gets a line in the shot log. Only for "Shooter Study".
+     * The shot counter didn't count this ball, so count it now. Then it gets a line in the shot log. Only for "Shooter Study" and
+     * "Feed Study".
      *
      * @param when about when it left, on the same clock as now.time
      */

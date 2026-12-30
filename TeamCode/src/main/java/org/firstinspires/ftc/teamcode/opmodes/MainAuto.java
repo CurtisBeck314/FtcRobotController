@@ -26,16 +26,15 @@ import java.util.List;
  *   X / B            blue / red
  *   D-pad up/down    how much to do (the Plan)
  *   D-pad left/right how many seconds to wait first
- *   A (hold it)      the turret is facing the front right now (only if there's a turret motor)
+ *   A (hold it)      the turret is facing the front right now (only if the screen asks)
  *   Y                shoot FIRST (we make the first tip) or SECOND (our partner does). The robot can't see
  *                    the hive tip, so SECOND also sets a wait. Agree on the seconds with your partner.
  *
  * It's a list of steps, done one at a time. planSteps() below is the part to read and change.
  * Every step has a time limit, so one stuck step can't eat the whole 30 seconds.
  *
- * Put the robot at its start spot, sitting still, before pressing INIT. The turret has to face the front too. (With a
- * turret motor, only the first time after turning the robot on.) When you press INIT the trigger closes, and nothing
- * else moves.
+ * Put the robot at its start spot, sitting still, before pressing INIT. The turret has to face the front too, unless
+ * Turret Servo Check has set it up. When you press INIT the trigger closes, and nothing else moves.
  */
 @Autonomous(name = "Auto", group = "0 Match", preselectTeleOp = "TeleOp")
 public class MainAuto extends OpMode {

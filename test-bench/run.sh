@@ -1,17 +1,18 @@
 #!/bin/bash
-# Tests everything on the pretend robot. Takes about a minute. Every line should say PASS.
-# Everything runs twice: like the real robot, and once more as if the turret had a motor (those lines say "turret").
+# Tests everything on the pretend robot. Takes about two minutes. Every line should say PASS.
+# Everything runs three times: with the turret standing still, with our two servos turning it ("turret servos"), and as if it had a
+# motor ("turret").
 cd "$(dirname "$0")"; OUT=$(mktemp -d)
 ./build.sh || { echo "FAIL  It doesn't compile"; exit 1; }
 MOST=${JOBS:-$(nproc)}; running() { while [ $(jobs -rp | wc -l) -ge $MOST ]; do sleep 0.1; done; }
-for turret in no yes; do
+for turret in no servos yes; do
   for part in 0 1 2 3 4 5 6 7; do running; ./java.sh -Dturret=$turret tests.Tele $part 8 > $OUT/tele$part-$turret 2>&1 & done
   for part in 0 1 2 3; do running; ./java.sh -Dturret=$turret tests.Broken $part 4 > $OUT/tele-broken$part-$turret 2>&1 & done
 done
 running; (./java.sh tests.Restart save $OUT/measured.txt; ./java.sh tests.Restart load $OUT/measured.txt) > $OUT/tele-restart 2>&1 &
 for side in red blue; do for plan in 0 1 2 3 4; do for when in first second; do
   running; ./java.sh tests.Try $side $plan $when > $OUT/auto-$side-$plan-$when 2>&1 &
-  running; ./java.sh -Dturret=yes tests.Try $side $plan $when > $OUT/auto-$side-$plan-$when-turret 2>&1 &
+  for turret in servos yes; do running; ./java.sh -Dturret=$turret tests.Try $side $plan $when > $OUT/auto-$side-$plan-$when-turret-$turret 2>&1 & done
 done; done; done
 wait
 cat $OUT/tele* | grep "^FAIL\|Exception"

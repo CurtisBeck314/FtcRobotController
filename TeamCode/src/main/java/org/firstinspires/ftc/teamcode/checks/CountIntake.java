@@ -93,6 +93,7 @@ public class CountIntake extends OpMode {
                     loops = 0;
                     biggestBump = 0;
                     countedBefore = robot.balls.getTakenIn();
+                    robot.balls.setOnBoard(0);
                     goTo(Step.RECORD);
                 } else if (x) {
                     robot.balls.setOnBoard(0);

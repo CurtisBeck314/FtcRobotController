@@ -322,11 +322,11 @@ public class Aimer {
 
     private void judge(Launch launch, Hive hive, Snapshot now, double wheelRpm, boolean reachable) {
         // Where will the turret be when the ball leaves? It slows down as it arrives, so it doesn't keep its speed
-        // the whole time. It coasts about one lag's worth.
-        double lag = Math.max(0.001, AimSettings.turretLag), wait = AimSettings.feedDelay;
+        // the whole time. It coasts about turretSettle's worth.
+        double settle = Math.max(0.001, AimSettings.turretSettle), wait = AimSettings.feedDelay;
         double following = atTheEnd ? 0 : result.turretRate;
-        double shouldBe = result.turretAngle - following * lag;
-        double off = now.turretAngle - shouldBe + (now.turretRate - following) * lag * (1 - Math.exp(-wait / lag));
+        double shouldBe = result.turretAngle - following * AimSettings.turretLag;
+        double off = now.turretAngle - shouldBe + (now.turretRate - following) * settle * (1 - Math.exp(-wait / settle));
         double turretAtRelease = shouldBe + following * wait + off;
         double actualDirection = launch.heading + turretAtRelease + AimSettings.launchSide - trimTurret;
 

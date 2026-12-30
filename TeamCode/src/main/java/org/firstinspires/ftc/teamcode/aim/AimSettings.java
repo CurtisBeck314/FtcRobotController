@@ -27,8 +27,13 @@ public class AimSettings {
     /** GUESS. How far the turret can turn from straight ahead: right is -, left is +. */
     public static double turretMin = Math.toRadians(-170);
     public static double turretMax = Math.toRadians(170);
-    /** GUESS. How far behind its orders the turret runs, in seconds. */
+    /**
+     * GUESS. How far behind its orders the turret runs, in seconds. The orders go out this much early.
+     * 0 with TurretPower, because that one already looks ahead by itself.
+     */
     public static double turretLag = 0.06;
+    /** GUESS. When the turret is nearly there, the last bit shrinks to a third in this many seconds. 1 / TurretPower.PULL. */
+    public static double turretSettle = 0.06;
 
     // ---------------------------------------------------------------- how the ball leaves
     /** GUESS. Upward angle of the shot, measured from level. */
@@ -90,6 +95,6 @@ public class AimSettings {
      * still, there's no limit. Set it to 100000 to turn this off.
      */
     public static double wheelRise = 400;
-    /** GUESS. How fast the wheel slows down by itself, in RPM per second. After "2 Shooter Tuner" measures it, Settings.Shooter.COAST goes here. */
-    public static double wheelFall = 300;
+    /** MEASURED Dec 29 with "2 Shooter Tuner". How fast the wheel slows down by itself, in RPM per second. Settings.Shooter.COAST goes here if it isn't 0. */
+    public static double wheelFall = 2261;
 }

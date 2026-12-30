@@ -94,18 +94,19 @@ public final class Settings {
         public static boolean BACK_ROLLER_REVERSED = false;
 
         /**
-         * The turret turns with a motor or with a normal servo. Fill in one, leave the other blank. Our turret has neither
-         * one right now, so both are blank, and the whole robot turns to aim.
+         * For a turret that turns with a motor or with a normal servo. Ours has two spinning servos instead, so both are blank.
          */
         public static String TURRET_MOTOR = "";
         public static boolean TURRET_MOTOR_REVERSED = false;
         public static String TURRET_SERVO = "";
         /**
-         * The two spinning servos on our turret. TeleOp and Auto don't turn them yet. Only "Turret Servo Check" does.
-         * HOLD_TURRET_STILL (under Turret) is the only thing that uses these names.
+         * The two spinning servos that turn our turret together. The programs only use them after "Turret Servo Check" has set them
+         * up (see SERVOS_CHECKED under Turret). It also finds out if one is REVERSED: more power has to turn the turret left.
          */
         public static String TURRET_SPIN_1 = "Turret1";
+        public static boolean TURRET_SPIN_1_REVERSED = false;
         public static String TURRET_SPIN_2 = "Turret2";
+        public static boolean TURRET_SPIN_2_REVERSED = false;
         /** A servo that changes the launch angle. Blank if there isn't one. */
         public static String HOOD_SERVO = "";
 
@@ -190,8 +191,8 @@ public final class Settings {
         /** After that: how long and how hard to push extras back out. */
         public static double SPIT_SECONDS = 0.35;
         public static double SPIT_POWER = -0.5;
-        /** Stuck: this many amps for this long. It pulls 1 with no ball and 6 with four, but at four it stops first. */
-        public static double JAM_AMPS = 4.5;
+        /** Stuck: this many amps for this long. It pulls 1 with no ball, up to 4.8 with three, and 6 with four, but at four it stops first. */
+        public static double JAM_AMPS = 6;
         public static double JAM_SECONDS = 1.0;
     }
 
@@ -249,17 +250,17 @@ public final class Settings {
         /** Never ask for more than this. */
         public static double MAX_RPM = 5400;
 
-        // --- "2 Shooter Tuner" finds these five and prints them ---
-        /** Volts just to beat friction. GUESS. */
-        public static double KS = 0.4;
-        /** Volts for each RPM. GUESS. */
-        public static double KV = 0.0020;
-        /** Volts to speed up by 1 RPM every second. GUESS. */
-        public static double KA = 0.0018;
+        // --- "2 Shooter Tuner" finds these five. They're from the real robot, Dec 29. Run it again after any change to the shooter ---
+        /** Volts just to beat friction. */
+        public static double KS = 1.035;
+        /** Volts for each RPM. */
+        public static double KV = 0.002467;
+        /** Volts to speed up by 1 RPM every second. Ours is small, because the wheel is light. */
+        public static double KA = 0.000742;
         /** Extra volts for each RPM we are off. */
-        public static double KP = 0.03;
+        public static double KP = 0.0124;
         /** How much speed the wheel loses by itself, in RPM per second. 0 means nobody measured it, so it uses KS / KA. */
-        public static double COAST = 0;
+        public static double COAST = 2261;
         /** About how long it takes to learn away a small steady error, in seconds. */
         public static double TRIM_SECONDS = 2.0;
         /** Smoothing of the speed reading, in seconds. */
@@ -295,10 +296,44 @@ public final class Settings {
     }
 
     /**
-     * Turns the shooter. 0 degrees is the robot's front, and left is positive. With both turret names blank only TRIM_DEGREES,
-     * READY_DEGREES, FORWARD_INCHES, LEFT_INCHES and HOLD_TURRET_STILL do anything.
+     * Turns the shooter. 0 degrees is the robot's front, and left is positive.
+     * The switch TURRET_AIM turns all of this off. Then the turret stays where it is, and the whole robot turns to aim.
      */
     public static class Turret {
+        /**
+         * False until "Turret Servo Check" has set up our two spinning servos. Until then nothing turns them. Set it to false to
+         * go back to a turret that never moves.
+         */
+        public static boolean SERVOS_CHECKED = false;
+        /**
+         * The ANALOG sockets where the servos' position wires are: 0 to 3 on the Control Hub, 4 to 7 for 0 to 3 on the Expansion Hub.
+         * It uses both wires, and carries on with one if the other one comes loose. -1 if there's no backup wire.
+         */
+        public static double WIRE_SOCKET = 0;
+        public static double BACKUP_SOCKET = 1;
+        /** The volts of each wire when the turret faces the front, and the least and the most it ever says. */
+        public static double WIRE_FRONT = 1.65;
+        public static double WIRE_LOW = 0;
+        public static double WIRE_HIGH = 3.3;
+        public static double BACKUP_FRONT = 1.65;
+        public static double BACKUP_LOW = 0;
+        public static double BACKUP_HIGH = 3.3;
+        /** True if the volts of that wire go up when the turret turns left. */
+        public static boolean WIRE_CLIMBS_LEFT = false;
+        public static boolean BACKUP_CLIMBS_LEFT = false;
+        /** How far the servos may turn it. From the front, the cable reaches the chain after about 180 degrees to the left and 90 to the right. */
+        public static double SERVO_RIGHT_END = -80;
+        public static double SERVO_LEFT_END = 165;
+        /** The least power that moves it, and the turret's speed at full power, in degrees per second. */
+        public static double SERVO_LEAST_POWER = 0.10;
+        public static double SERVO_TOP_SPEED = 230;
+        /** How many seconds late the servos are. */
+        public static double SERVO_LATE_SECONDS = 0.06;
+        /** Each degree off adds this many degrees per second. Too high and it wiggles, too low and it's slow. */
+        public static double SERVO_PULL = 10;
+        /** The most power we ever use. If a hub freezes, the servos keep turning for a moment, so start low. */
+        public static double SERVO_MOST_POWER = 0.4;
+
         /**
          * Only for our two spinning servos. False: they get no power, so you can push the turret around by hand. True: from PLAY on
          * they get told to stand still, so they push back. If the turret creeps when this is true, turn it off again.
@@ -340,12 +375,15 @@ public final class Settings {
         public static int FULL = 4;
         /** The smallest bite one ball takes out of the wheel's speed. A bit too low is fine, too high misses balls. GUESS.
          * "3 Count Shots" measures it. */
-        public static double RPM_PER_BALL = 55;
+        public static double RPM_PER_BALL = 100;
         /** The wheel speed we measured that at. A ball takes a bigger bite out of a faster wheel, so at other speeds the robot
          * works it out from this. */
         public static double AT_RPM = 2540;
         /** Count a ball when this much of a bite is missing. Lower catches more, higher ignores more noise. */
         public static double BITE_TO_COUNT = 0.60;
+        /** Less than this many RPM missing is never a ball. The real wheel wobbles by up to 47 with no ball near it (Dec 29). With a
+         * lower number the robot counts balls that aren't there, and stops feeding before the first one is out. */
+        public static double SMALLEST_DIP = 75;
         /** Forgives small leftover errors this slowly. See ShotCounter.java. */
         public static double FORGIVE_SECONDS = 0.30;
 
@@ -362,9 +400,9 @@ public final class Settings {
         /** A jump of this many volts means the wheels just started or stopped hard. Then a bump has to be twice as big for 0.3 seconds. */
         public static double BATTERY_JUMP = 0.5;
 
-        /** For CountCheck. The intake pulls 1.0 amps with two balls, 2.9 to 4.2 with three, and 5.7 to 6.2 with four. */
+        /** For CountCheck. The intake pulls 1.0 to 1.6 amps with two balls, 2.9 to 4.8 with three, and 5.7 to 7.4 with four. */
         public static double RUBBING_AMPS = 2.2;
-        public static double FULL_AMPS = 4.9;
+        public static double FULL_AMPS = 5.2;
         /** It has to stay that way this long. */
         public static double SURE_SECONDS = 0.2;
     }

@@ -14,6 +14,7 @@ public final class PositionWire {
     private static final double BAD_SECONDS = 0.1;
 
     private double volts = Double.NaN;
+    private double firstVolts = Double.NaN;
     private double degrees;
     private double badFor;
     private int jumps;
@@ -24,7 +25,7 @@ public final class PositionWire {
      */
     public void look(double newVolts, double seconds) {
         if (Double.isNaN(volts)) {
-            volts = newVolts;
+            volts = firstVolts = newVolts;
             return;
         }
         // 3.3 volts and 0 volts are the same place, so going past there isn't a big change.
@@ -50,6 +51,11 @@ public final class PositionWire {
 
     public double getVolts() {
         return volts;
+    }
+
+    /** What it said at the first look. */
+    public double getFirstVolts() {
+        return firstVolts;
     }
 
     /** How many times it jumped farther than a servo can turn. More than 0: don't believe getDegrees(). */

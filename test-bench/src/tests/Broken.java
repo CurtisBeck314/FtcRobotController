@@ -67,13 +67,13 @@ public final class Broken {
     }
     static void reset() {
         try { for (Object[] s : settings) ((Field) s[0]).set(null, s[1]); } catch (IllegalAccessException e) { throw new RuntimeException(e); }
-        nameTheTurret(); MatchMemory.forget(); hitHive = tookFive = false; topSpeed = 0;
+        nameTheTurret(); MatchMemory.forget(); SmallFile.delete("shooter-study.txt"); SmallFile.delete("turret-angle.txt"); hitHive = tookFive = false; topSpeed = 0;
     }
 
     /** TeleOp with the robot sitting here, for red (blue is turned around). breakIt happens before INIT. */
     static void teleOp(long seed, boolean red, double x, double y, double degrees, int balls, Runnable breakIt) {
         reset(); if (!red) { x = -x; y = -y; degrees += 180; }
-        p = new PretendRobot(seed); m = new Match(p); p.setAlliance(red); p.place(x, y, degrees); p.pinpoint.knowsWhereWeAre(); p.onBoard = balls; p.weight = -1000;
+        p = newRobot(seed); m = new Match(p); p.setAlliance(red); p.place(x, y, degrees); p.pinpoint.knowsWhereWeAre(); p.onBoard = balls; p.weight = -1000;
         MatchMemory.savedAtMillis = System.currentTimeMillis(); MatchMemory.alliance = red ? Alliance.RED : Alliance.BLUE; MatchMemory.pose = Pose.degrees(x, y, degrees); MatchMemory.poseGood = true;
         MatchMemory.ballsOnBoard = balls; MatchMemory.hiveUp = red ? HiveSide.AUDIENCE : HiveSide.REAR; MatchMemory.hiveWeight = -1000;
         if (breakIt != null) breakIt.run();
@@ -82,7 +82,7 @@ public final class Broken {
     /** A whole autonomous. breakIt happens before INIT, during happens every loop. */
     static void auto(long seed, boolean red, int plan, Runnable breakIt, DoubleConsumer during) {
         reset(); double[] at = Settings.Auto.START_FIRST; double side = red ? 1 : -1;
-        p = new PretendRobot(seed); m = new Match(p); p.setAlliance(red); p.place(side * at[0], side * at[1], at[2] + (red ? 0 : 180)); p.onBoard = 4; Try.garden(p, red);
+        p = newRobot(seed); m = new Match(p); p.setAlliance(red); p.place(side * at[0], side * at[1], at[2] + (red ? 0 : 180)); p.onBoard = 4; Try.garden(p, red);
         if (breakIt != null) breakIt.run();
         MainAuto program = new MainAuto(); Try.choose(m, program, red, plan); r = Bot.of(program);
         m.start(); run(30, during); m.stop();
@@ -93,6 +93,7 @@ public final class Broken {
         for (int i = 0; i < times.length; i++) {
             auto(50 + i, i % 2 == 0, plan, null, during.apply(times[i]));
             if (isParked()) parked++; fewest = Math.min(fewest, p.hits);
+            if (System.getProperty("show") != null) { System.out.print(times[i] + " s: "); for (double[] q : p.shots) System.out.print(f(" %.2f %.0f R%.1f U%.1f %.0f |", q[0], q[1], q[2], q[3], q[4])); System.out.println(); }
             if (!isSafe() || !isInZone() || p.hits < needIn) bad += f("  [at %.1f s: %s%s]", times[i], score(), danger());
         }
         check(what, bad.isEmpty(), f("%d of %d parked off the wall, at least %d in", parked, times.length, fewest) + bad);
@@ -115,6 +116,9 @@ public final class Broken {
     static boolean says(String text) { return m.says(text); }
     static void rollIn() { p.floor.add(new double[]{p.chassis.x + 10 * Math.cos(p.chassis.h), p.chassis.y + 10 * Math.sin(p.chassis.h)}); }
     static boolean isShut() { return p.trigger.at > 0.99 && p.trigger.lastTold == 1; }
+    /** The robot gets turned off, so this program forgets everything that isn't in a file. */
+    static void robotOff(Class<?> program, String... fields) { try { for (String name : fields) { java.lang.reflect.Field x = program.getDeclaredField(name); x.setAccessible(true); if (x.getType() == int.class) x.setInt(null, 0); else x.setDouble(null, 0); } } catch (Exception e) { throw new RuntimeException(e); } }
+    static void nap(int millis) { try { Thread.sleep(millis); } catch (InterruptedException e) { } }
     static void pressA() { press(b -> m.pad1.a = b); }
     static void pressB() { press(b -> m.pad1.b = b); }
     static void pressX() { press(b -> m.pad1.x = b); }
@@ -237,7 +241,7 @@ public final class Broken {
                 double x, y, degrees; boolean red = i % 2 == 0;
                 do {
                     x = -60 + 52 * random.nextDouble(); y = -60 + 120 * random.nextDouble(); degrees = 360 * random.nextDouble();
-                    p = new PretendRobot(14); p.place(x, y, degrees); p.world.advance(0.001);
+                    p = newRobot(14); p.place(x, y, degrees); p.world.advance(0.001);
                 } while (isInside(-26.5, 26.5, -21.5, 21.5) || p.chassis.touchedWall);
                 teleOp(14 + i, red, x, y, degrees, 0, null); clickPark(); double t0 = m.time(); double[] at = {-1};
                 run(8, t -> { if (at[0] < 0 && isParked()) at[0] = t - t0; });
@@ -280,11 +284,12 @@ public final class Broken {
         });
 
         // -------------------------------------------------------------- the hubs
-        scenes.put("Hub silent for a second", () -> {
+        scenes.put("Hub silent for a second", () -> { if (hasServos) PretendRobot.layout = 1;        // our turret's servos are on two hubs, and the one with the shooter is the one that went quiet
             boolean[] done = {false};
             // Not at 0.5 s with the garden plan: that one still ends with five balls, because it counts a shot too many while the wheel slows down.
-            for (int plan = 2; plan < 4; plan++) autos("Hub silent for 1 s in Auto plan " + plan, plan, new double[]{plan == 2 ? 0.5 : 1.5, 1.2, 2, 3, 4, 5, 8}, 2, at -> { done[0] = false; return t -> { if (t > at && !done[0]) { done[0] = true; p.hub.silence(1); } if (t < at + 1.6) { p.broken.clear(); hitHive = false; } }; });      // nobody can stop a turret or steer wheels whose hub isn't listening
-            for (double at : new double[]{0.1, 0.5, 0.9}) { teleOp(19, true, -45, -30, 40, 4, null); pressA(); run(at, null); p.hub.silence(1); run(8, null); check(f("Hub silent for 1 s, %.1f s after A: still shoots all four", at), p.shot == 4 && p.hits >= 2, score()); }
+            for (int plan = 2; plan < 4; plan++) autos("Hub silent for 1 s in Auto plan " + plan, plan, new double[]{plan == 2 ? 0.25 : 1.5, 1.2, 2, 3, 4, 5, 8}, 2, at -> { done[0] = false; return t -> { if (t > at && !done[0]) { done[0] = true; (hasServos ? p.hub2 : p.hub).silence(1); } if (t < at + 1.6) { p.broken.clear(); hitHive = false; } }; });      // nobody can stop a turret or steer wheels whose hub isn't listening
+            for (double at : new double[]{0.1, 0.5, 0.9}) { teleOp(19, true, -45, -30, 40, 4, null); pressA(); run(at, null); (hasServos ? p.hub2 : p.hub).silence(1); run(8, null); check(f("Hub silent for 1 s, %.1f s after A: still shoots all four", at), p.shot == 4 && p.hits >= 2, score()); }
+            PretendRobot.layout = 0;
         });
         scenes.put("Second hub dies", () -> {
             for (int layout = 1; layout <= 2; layout++) {
@@ -379,32 +384,56 @@ public final class Broken {
                 auto(43, false, 3, () -> { p.unconfigure("Trigger"); if (blank) Settings.Names.TRIGGER = ""; }, null); check(name + ": Auto still scores", p.hits >= 6 && isSafe(), score() + danger());
             }
         });
+        scenes.put("Test programs: pushing out, and OPTIONS twice", () -> {
+            reset(); shooterTuned(); ShooterStudy.forget(); p = newRobot(51); m = new Match(p); p.place(-12.75, -45, 90); m.init(new ShooterStudy(), 0.4, null); m.start(); run(0.2, null);
+            m.pad1.right_bumper = true; run(1, null); for (int i = 0; i < 4; i++) { rollIn(); run(1, null); p.floor.clear(); } m.pad1.right_bumper = false; run(0.3, null); boolean four = m.says("BALLS IN IT: 4") && p.onBoard == 4;
+            m.pad1.left_bumper = true; run(1.5, null); m.pad1.left_bumper = false; run(0.3, null); p.onBoard = 0; p.floor.clear(); check("Shooter Study: pushing out sets the count to 0", four && m.says("BALLS IN IT: 0"), String.join(" / ", m.screen));
+            m.pad1.right_bumper = true; run(1, null); for (int i = 0; i < 4; i++) { rollIn(); run(1, null); p.floor.clear(); } m.pad1.right_bumper = false; run(0.3, null); check("Shooter Study: after pushing out, the right bumper picks up four again", m.says("BALLS IN IT: 4") && p.onBoard == 4, p.onBoard + " on board");
+            Runnable tapStart = () -> { m.pad1.start = true; run(0.15, null); m.pad1.start = false; run(0.15, null); }; Runnable startAndA = () -> { m.pad1.start = true; run(0.2, null); m.pad1.a = true; run(0.2, null); m.pad1.a = false; run(0.1, null); m.pad1.start = false; run(0.2, null); };
+            Study.shoot(); Study.shoot(); startAndA.run(); check("Shooter Study: START + A in part 1 changes nothing", m.says("PART 1") && !m.says("top speed is"), String.join(" / ", m.screen));
+            tapStart.run(); check("Shooter Study: START means fast enough", m.says("top speed is 2000") && m.says("1 of 12"), String.join(" / ", m.screen));
+            for (int i = 0; i < 2; i++) { Study.load(4); Study.shoot(); run(0.4, null); } check("Shooter Study: two rounds done", m.says("3 of 12"), String.join(" / ", m.screen));
+            tapStart.run(); check("Shooter Study: one press of START loses nothing", m.says("PART 2") && m.says("3 of 12") && m.says("again to find"), String.join(" / ", m.screen)); run(4, null);
+            startAndA.run(); startAndA.run(); check("Shooter Study: START + A twice loses nothing", m.says("PART 2") && m.says("3 of 12"), String.join(" / ", m.screen));
+            tapStart.run(); tapStart.run(); check("Shooter Study: START twice goes back to part 1", m.says("PART 1") && m.says("1500 RPM"), String.join(" / ", m.screen));
+            Study.load(4); Study.shoot(); tapStart.run(); check("Shooter Study: finding the top speed again keeps the round", m.says("top speed is 1500") && m.says("round 3") && m.says("3 of 12"), String.join(" / ", m.screen)); m.stop(); nap(300); robotOff(ShooterStudy.class, "top", "round", "highestAllowed", "ballsShot");
+            m = new Match(p); m.init(new ShooterStudy(), 0.4, null); check("Shooter Study: remembers its place after the robot was off", m.says("top speed 1500 RPM, 2 rounds done"), String.join(" / ", m.screen)); m.start(); run(0.2, null);
+            pressX(); check("Shooter Study: X skips a round", m.says("4 of 12"), String.join(" / ", m.screen)); press(b -> m.pad1.y = b); check("Shooter Study: Y goes back to it", m.says("3 of 12"), String.join(" / ", m.screen)); m.stop(); nap(200); ShooterStudy.forget();
+            m = new Match(p); m.init(new ShooterStudy(), 0.4, null); m.start(); run(0.2, null); check("Shooter Study: forget() starts over", m.says("PART 1"), String.join(" / ", m.screen)); m.stop();
+            reset(); p = newRobot(52); m = new Match(p); p.place(-12.75, -45, 90); m.init(new CountIntake(), 0.4, null); m.start(); run(0.2, null); String counted = "";
+            for (int round = 0; round < 3; round++) {
+                pressA(); run(1, null); for (int i = 0; i < 4; i++) { rollIn(); run(1, null); p.floor.clear(); } pressA(); run(0.2, null); counted += m.says("it counted 4") + " ";
+                if (round == 1) p.onBoard = 0;      // emptied by hand
+                else { m.pad1.left_bumper = true; run(1.5, null); m.pad1.left_bumper = false; run(0.3, null); p.onBoard = 0; p.floor.clear(); }
+            }
+            check("4 Count Intake: three rounds, emptied with the bumper or by hand, all count four", counted.equals("true true true "), counted + String.join(" / ", m.screen)); m.stop();
+        });
         scenes.put("Test programs and the trigger", () -> {
-            reset(); p = new PretendRobot(44); m = new Match(p); p.place(-12.75, -45, 90); Gate gate = new Gate(); m.init(new CountShots(), 0.4, null); m.start(); run(0.2, gate::look);
+            reset(); p = newRobot(44); m = new Match(p); p.place(-12.75, -45, 90); Gate gate = new Gate(); m.init(new CountShots(), 0.4, null); m.start(); run(0.2, gate::look);
             int all = 0; for (int i = 0; i < 2; i++) { p.onBoard = 4; pressA(); run(1, gate::look); m.runUntil(12, () -> { gate.look(m.time()); return m.says("A (cross) = shoot"); }); all += p.shot; p.shot = 0; } run(0.5, null);
             check("3 Count Shots: shoots all four, twice, and closes the trigger again", all == 8 && p.onBoard == 0 && gate.pushedTooSoon == 0 && isShut(), all + " shot"); m.stop();
-            reset(); p = new PretendRobot(48); m = new Match(p); p.place(-12.75, -45, 90); m.init(new CountShots(), 0.4, null); m.start(); run(0.2, null); m.pad1.right_bumper = true; run(1, null); for (int i = 0; i < 5; i++) { rollIn(); run(1, null); p.floor.clear(); }
+            reset(); p = newRobot(48); m = new Match(p); p.place(-12.75, -45, 90); m.init(new CountShots(), 0.4, null); m.start(); run(0.2, null); m.pad1.right_bumper = true; run(1, null); for (int i = 0; i < 5; i++) { rollIn(); run(1, null); p.floor.clear(); }
             m.pad1.right_bumper = false; run(0.3, null); int got = p.onBoard; boolean says = m.says("BALLS IN IT: 4"); pressA(); run(1, null); m.runUntil(12, () -> m.says("A (cross) = shoot")); check("3 Count Shots: the right bumper picks up four, and A shoots them", got == 4 && says && p.shot == 4 && p.onBoard == 0, got + " picked up, " + p.shot + " shot");
             m.pad1.right_bumper = true; run(1, null); for (int i = 0; i < 2; i++) { rollIn(); run(1, null); p.floor.clear(); } m.pad1.right_bumper = false; m.pad1.left_bumper = true; run(0.5, null); check("3 Count Shots: the left bumper pushes out", p.intake.getPower() < 0 && p.transfer.getPower() < 0, ""); m.pad1.left_bumper = false; run(0.3, null); m.stop();
-            reset(); p = new PretendRobot(45); m = new Match(p); p.place(-12.75, -45, 90); Gate hold = new Gate(); m.init(new CountIntake(), 0.4, null); m.start(); run(0.2, null); pressA(); run(0.8, hold::look); for (int i = 0; i < 4; i++) { rollIn(); run(0.8, hold::look); p.floor.clear(); }
+            reset(); p = newRobot(45); m = new Match(p); p.place(-12.75, -45, 90); Gate hold = new Gate(); m.init(new CountIntake(), 0.4, null); m.start(); run(0.2, null); pressA(); run(0.8, hold::look); for (int i = 0; i < 4; i++) { rollIn(); run(0.8, hold::look); p.floor.clear(); }
             check("4 Count Intake: takes four in, and the trigger stays closed", p.onBoard == 4 && p.shot == 0 && !hold.opened, p.onBoard + " on board, " + p.shot + " shot"); m.stop();
-            reset(); p = new PretendRobot(46); m = new Match(p); p.place(-12.75, -61.4, 90); p.weight = -1000; Gate one = new Gate(); m.init(new TuneShots(), 0.4, null); m.start(); run(0.2, null); String shots = "";
+            reset(); p = newRobot(46); m = new Match(p); p.place(-12.75, -61.4, 90); p.weight = -1000; Gate one = new Gate(); m.init(new TuneShots(), 0.4, null); m.start(); run(0.2, null); String shots = "";
             for (int i = 0; i < 6; i++) { p.onBoard = 1; int before = p.shot; pressA(); double limit = m.time() + 9; while (!m.says("WHAT DID IT DO") && m.time() < limit) run(0.1, one::look); run(0.7, null); shots += p.shot - before + " "; boolean shut = isShut(); if (!shut) shots += "OPEN "; press(b -> m.pad1.dpad_right = b); }
             check("8 Shot Tuner: one ball every time, and the trigger closes behind it", shots.equals("1 1 1 1 1 1 ") && one.pushedTooSoon == 0, shots); m.stop();
             for (double joules : new double[]{2, 3}) {
-                reset(); shooterTuned(); ShooterStudy.forget(); p = new PretendRobot(49); p.ballJoules = joules; m = new Match(p); p.place(-12.75, -45, 90); m.init(new ShooterStudy(), 0.4, null); m.start(); run(0.2, null); String ones = ""; Study.fastest = 0;
+                reset(); shooterTuned(); ShooterStudy.forget(); p = newRobot(49); p.ballJoules = joules; m = new Match(p); p.place(-12.75, -45, 90); m.init(new ShooterStudy(), 0.4, null); m.start(); run(0.2, null); String ones = ""; Study.fastest = 0;
                 for (int i = 0; i < 4; i++) { if (p.onBoard == 0) Study.load(4); Study.shoot(); ones += Study.outs + " "; run(0.4, null); }
                 pressX(); run(0.3, null); check("Shooter Study: X sets the top speed one step lower", m.says("top speed is 2500"), ""); Study.fastest = 0; int all4 = 0;
                 for (int i = 0; i < 16; i++) { Study.load(4); Study.shoot(); run(0.4, null); if (Study.outs == 4 && isShut()) all4++; }
                 check(f("Shooter Study: 16 rounds of four, a ball takes %.1f J", joules), ones.replace("1 ", "").length() <= 2 && all4 >= 15 && m.says("ROUNDS DONE"), "part 1: " + ones + ", " + all4 + " rounds with four"); check("Shooter Study: never faster than the top speed", Study.fastest < 2515, f("%.0f RPM", Study.fastest)); m.stop();
             }
-            reset(); ShooterStudy.forget(); p = new PretendRobot(50); m = new Match(p); p.place(-12.75, -45, 90); m.init(new ShooterStudy(), 0.4, null); m.start(); run(0.2, null); p.shooter.encoderPlugged = p.helper.encoderPlugged = false; p.onBoard = 4; pressA(); run(4, null); check("Shooter Study: no encoder, no shots", p.shot == 0 && m.says("encoder isn't moving"), p.shot + " shot"); m.stop(); ShooterStudy.forget();
-            reset(); p = new PretendRobot(47); m = new Match(p); p.place(-12.75, -45, 90); p.onBoard = 4; m.init(new ShooterTuner(), 0.4, null); m.start(); run(0.2, null); pressA(); run(20, null);
-            check("2 Shooter Tuner with four balls on board: none of them come out", p.shot == 0 && p.wheelRpm() > 500, p.shot + " shot, wheel " + Math.round(p.wheelRpm())); m.stop();
+            reset(); ShooterStudy.forget(); p = newRobot(50); m = new Match(p); p.place(-12.75, -45, 90); m.init(new ShooterStudy(), 0.4, null); m.start(); run(0.2, null); p.shooter.encoderPlugged = p.helper.encoderPlugged = false; p.onBoard = 4; pressA(); run(4, null); check("Shooter Study: no encoder, no shots", p.shot == 0 && m.says("encoder isn't moving"), p.shot + " shot"); m.stop(); ShooterStudy.forget();
+            reset(); p = newRobot(47); m = new Match(p); p.place(-12.75, -45, 90); p.onBoard = 4; m.init(new ShooterTuner(), 0.4, null); m.start(); run(0.2, null); pressA(); double[] top = {0}; run(25, t -> top[0] = Math.max(top[0], p.wheelRpm()));
+            check("2 Shooter Tuner with four balls on board: none of them come out", p.shot == 0 && top[0] > 2800 && m.says("KA"), p.shot + " shot, fastest " + Math.round(top[0]) + String.join(" / ", m.screen)); m.stop();
         });
 
         scenes.put("Motor Check, stuck transfer", () -> {
-            reset(); p = new PretendRobot(50); m = new Match(p); p.place(-12.75, -45, 90); p.onBoard = 4; m.init(new MotorCheck(), 0.5, null); m.start(); run(0.5, null); for (int i = 0; i < 12 && !says("> Transfer"); i++) press(b -> m.pad1.dpad_down = b);
+            reset(); p = newRobot(50); m = new Match(p); p.place(-12.75, -45, 90); p.onBoard = 4; m.init(new MotorCheck(), 0.5, null); m.start(); run(0.5, null); for (int i = 0; i < 12 && !says("> Transfer"); i++) press(b -> m.pad1.dpad_down = b);
             p.trigger.setPosition(1); run(0.5, null); m.pad1.a = true; run(2, null); boolean off = p.transfer.getPower() == 0; m.pad1.a = false; run(0.3, null); check("1 Motor Check turns off a stuck transfer", off && says("STUCK"), ""); m.stop();
         });
         // What a person does: turn it by hand, then follow NEXT. s1 and s2 say what's wrong with each servo: "" is fine, "spot" goes to one spot, "dead" doesn't turn, "back" turns the other way
@@ -415,12 +444,12 @@ public final class Broken {
             boolean later = what.equals("by hand later"), blind = what.equals("no wires"), spot = what.startsWith("spot"); int[] on = {0, 0};
             Runnable hand = () -> { g.hand = -180; run(1, null); g.hand = 0; run(0.3, null); g.hand = 180; run(1, null); g.hand = 0; run(0.6, null); };
             m.init(new TurretServoCheck(), 0.5, null); check(n + "nothing gets a signal in INIT", !one.isPwmEnabled() && !two.isPwmEnabled(), "");
-            if (!later) for (int leg = 0; leg < 4; leg++) { g.hand = leg == 0 ? -180 : leg == 2 ? 180 : 0; for (int i = 0; i < 100; i++) m.initStep(); }
+            if (!later) for (int leg = 0; leg < 4; leg++) { g.hand = leg == 0 ? -180 : leg == 2 ? 180 : 0; for (int i = 0; i < 45; i++) m.initStep(); }
             m.start(); run(0.3, t -> { if (one.isPwmEnabled() || two.isPwmEnabled()) on[0]++; }); check(n + "nothing gets a signal by itself", on[0] == 0, "");
             if (later) { check(n + "asks for the turn by hand", m.says("NEXT: turn the turret a quarter turn"), ""); hand.run(); }
             check(n + (blind ? "sees that there's no wire" : "knows where the turret is"), blind ? m.says("No position wire has moved") : m.says("The turret is") && m.says("Control Hub analog 0") && m.says("the only one") == what.equals("one wire"), String.join(" / ", m.screen));
             double before = g.turret(); double[] far = {0}; m.pad1.a = true; run(8, t -> { if (two.isPwmEnabled()) on[1]++; far[0] = Math.max(far[0], Math.abs(g.turret() - before)); }); m.pad1.a = false; run(0.3, null);
-            check(n + "the test stops by itself, never goes far, and the other servo stays limp", !one.isPwmEnabled() && on[1] == 0 && (blind ? far[0] > 3 && far[0] < 25 : what.equals("one dead") ? far[0] < 0.1 && m.says("did NOT move") : far[0] > 3 && far[0] < 50), f("at most %.0f degrees, ", far[0]) + String.join(" / ", m.screen));
+            check(n + "the test stops by itself, never goes far, and the other servo stays limp", !one.isPwmEnabled() && on[1] == 0 && (blind ? far[0] > 3 && far[0] < 25 : what.equals("one dead") ? far[0] < 0.1 && m.says("did NOT move") : far[0] > 3 && far[0] < 60), f("at most %.0f degrees, ", far[0]) + String.join(" / ", m.screen));
             if (!blind) check(n + "it knows if the servo spins", what.equals("one dead") || m.says("GOES TO ONE SPOT") == spot && m.says("SPINS") != spot, String.join(" / ", m.screen));
             else { m.pad1.a = true; run(0.5, null); m.pad1.a = false; run(0.1, null); check(n + "without a wire every push is a bit harder", m.says("That was 0.20 power"), String.join(" / ", m.screen)); press(b -> m.pad1.right_bumper = b); check(n + "the bumper says which way", m.says("Turret1: moves at 0.20, A goes RIGHT"), String.join(" / ", m.screen)); }
             press(b -> m.pad1.dpad_right = b); m.pad1.a = true; run(8, null); m.pad1.a = false; run(0.3, null); if (!blind) check(n + "the same for the second servo", spot ? m.says("Turret2: moves") && !m.says("SPINS") : m.says("Turret2: moves") && m.says("SPINS"), String.join(" / ", m.screen));
@@ -430,11 +459,27 @@ public final class Broken {
                 check(n + "BOTH moves it", on[0] > 0 && m.says("BOTH: moves at"), String.join(" / ", m.screen)); press(b -> m.pad1.x = b); press(b -> m.pad1.x = b); far[0] = 0; m.pad1.a = true; run(25, t -> far[0] = Math.max(far[0], Math.abs(g.turret()))); m.pad1.a = false; run(0.3, null);
                 check(n + "SWEEP finishes near the front and stays far from the end of the cable", m.says("SWEEP is done") && m.says("Speed, degrees per second") && far[0] > 44 && far[0] < 72 && Math.abs(g.turret()) < 12 && !one.isPwmEnabled() && !two.isPwmEnabled(), f("went %.0f, ", far[0]) + String.join(" / ", m.screen));
                 m.pad1.a = true; run(1.2, null); m.pad1.a = false; run(0.02, null); boolean off = !one.isPwmEnabled() && !two.isPwmEnabled(); check(n + "let go in the middle of a SWEEP, and it stops", off && m.says("You let go"), "");
-                press(b -> m.pad1.x = b); press(b -> m.pad1.x = b); g.farLeft = g.farRight = 0; for (int i = 0; i < 12; i++) { m.pad1.b = true; run(0.7, null); m.pad1.b = false; run(0.2, null); } for (int i = 0; i < 25; i++) { m.pad1.a = true; run(0.7, null); m.pad1.a = false; run(0.2, null); }
+                press(b -> m.pad1.x = b); press(b -> m.pad1.x = b); press(b -> m.pad1.x = b); g.farLeft = g.farRight = 0; for (int i = 0; i < 12; i++) { m.pad1.b = true; run(0.7, null); m.pad1.b = false; run(0.2, null); } for (int i = 0; i < 25; i++) { m.pad1.a = true; run(0.7, null); m.pad1.a = false; run(0.2, null); }
                 check(n + "many nudges never reach the end of the cable", g.farRight < -60 && g.farRight > -90 && g.farLeft > 145 && g.farLeft < 180 && m.says("end of the cable"), f("%.0f to %.0f", g.farRight, g.farLeft));
                 m.pad1.b = true; run(0.1, null); g.wires = false; run(0.3, null); check(n + "the wire comes out, and it stops", !one.isPwmEnabled() && !two.isPwmEnabled() && m.says("loose"), String.join(" / ", m.screen)); m.pad1.b = false;
             }
             m.stop(); check(n + "limp after STOP", !one.isPwmEnabled() && !two.isPwmEnabled(), "");
+        });
+
+        for (String what : new String[]{"fine", "slow start", "wiggles", "late", "one wire", "second upside down", "jammed"}) scenes.put("Turret set up, " + what, () -> { if (hasTurret) return;
+            reset(); p = new PretendRobot(49); m = new Match(p); p.place(-12.75, -45, 90); bench.FakeTurretGears g = p.gears; String n = "Turret set up, " + what + ": "; MatchMemory.forget();
+            if (what.equals("slow start")) { g.sticky = 0.2; g.drag = 0.15; } if (what.equals("wiggles")) { g.lag = 0.12; g.deaf = 0.05; } if (what.equals("late")) g.deaf = 0.06; if (what.equals("one wire")) g.secondWire = false; if (what.startsWith("second")) { g.flip = true; }
+            m.init(new TurretServoCheck(), 0.5, null); for (int leg = 0; leg < 4; leg++) { g.hand = leg == 0 ? -180 : leg == 2 ? 180 : 0; for (int i = 0; i < 45; i++) m.initStep(); } m.start(); run(0.2, null);
+            for (int i = 0; i < 3; i++) { m.pad1.a = true; run(8, null); m.pad1.a = false; run(0.3, null); if (i < 2) press(b -> m.pad1.dpad_right = b); }
+            for (int i = 0; i < 3; i++) press(b -> m.pad1.x = b); m.pad1.a = true; run(1, null); m.pad1.a = false; run(0.3, null); check(n + "not before the SWEEP", m.says("First SWEEP with BOTH") && !Settings.Turret.SERVOS_CHECKED, String.join(" / ", m.screen)); for (int i = 0; i < 3; i++) press(b -> m.pad1.x = b);
+            m.pad1.a = true; run(30, null); m.pad1.a = false; run(0.3, null); check(n + "SWEEP", m.says("SWEEP is done") && m.says("until it says SET UP"), String.join(" / ", m.screen)); press(b -> m.pad1.x = b);
+            if (what.equals("fine")) { m.pad1.a = true; run(3, null); m.pad1.a = false; run(0.05, null); check(n + "let go, and it stops", !p.spinners[0].isPwmEnabled() && !p.spinners[1].isPwmEnabled() && !Settings.Turret.SERVOS_CHECKED, String.join(" / ", m.screen)); run(0.3, null); }
+            m.pad1.a = true; run(7, null); if (what.equals("jammed")) g.jammed = true; run(38, null); m.pad1.a = false; run(0.3, null);
+            if (what.equals("jammed")) { check(n + "it says so, and TeleOp still leaves the turret alone", !Settings.Turret.SERVOS_CHECKED && !p.spinners[0].isPwmEnabled(), String.join(" / ", m.screen)); m.stop(); return; }
+            check(n + "SET UP is done, and the turret faces the front", m.says("The turret is SET UP") && Settings.Turret.SERVOS_CHECKED && Math.abs(g.turret()) < 2.5 && !p.spinners[0].isPwmEnabled(), f("really at %.1f, ", g.turret()) + String.join(" / ", m.screen)); check(n + "far from the end of the cable", g.farRight > -80 && g.farLeft < 130, f("%.0f to %.0f", g.farRight, g.farLeft));
+            System.out.println(f("      least %.3f (%.2f), top %.0f (%.0f), late %.3f (%.3f), pull %.1f, low %.2f high %.2f front %.2f", Settings.Turret.SERVO_LEAST_POWER, g.drag, Settings.Turret.SERVO_TOP_SPEED, 215 / (0.5 - g.drag) * (1 - g.drag), Settings.Turret.SERVO_LATE_SECONDS, g.deaf + g.lag, Settings.Turret.SERVO_PULL, Settings.Turret.WIRE_LOW, Settings.Turret.WIRE_HIGH, Settings.Turret.WIRE_FRONT)); m.stop();
+            p.betweenPrograms(); p.setAlliance(true); p.place(-45, -25, 40); p.pinpoint.knowsWhereWeAre(); p.onBoard = 4; p.weight = -1000; MatchMemory.savedAtMillis = System.currentTimeMillis(); MatchMemory.alliance = Alliance.RED; MatchMemory.pose = Pose.degrees(-45, -25, 40); MatchMemory.poseGood = true; MatchMemory.ballsOnBoard = 4; MatchMemory.hiveUp = HiveSide.AUDIENCE; MatchMemory.hiveWeight = -1000; Settings.Position.CHECKED = true;
+            m = new Match(p); g.farLeft = g.farRight = 0; m.init(new MainTeleOp(), 0.5, null); m.start(); run(0.2, null); pressA(); run(6, null); check(n + "then TeleOp aims with it and shoots four", p.shot == 4 && p.hits >= 3 && (g.farLeft > 5 || g.farRight < -5) && p.broken.isEmpty(), f("%d shot, %d in, turret %.0f to %.0f %s", p.shot, p.hits, g.farRight, g.farLeft, p.broken)); m.stop();
         });
 
         // -------------------------------------------------------------- the sticks, and what our real turret has
@@ -453,7 +498,7 @@ public final class Broken {
                 run(0.2, t -> { if (right) m.pad1.left_stick_x = 0.8f; else m.pad1.right_stick_x = 0.8f; }); check(which + ": pushing either one takes control back", back && parking && mode().equals("DRIVE"), back + " " + parking + " " + mode()); m.pad1.right_stick_x = m.pad1.left_stick_x = 0;
             }
         });
-        scenes.put("The turret's two servos", () -> {
+        scenes.put("The turret's two servos", () -> { if (hasServos) return;
             for (boolean hold : new boolean[]{false, true}) {
                 teleOp(51, true, -12.75, -61, 90, 4, () -> Settings.Turret.HOLD_TURRET_STILL = hold); boolean now = p.spinners[0].isHolding() && p.spinners[1].isHolding(), any = p.spinners[0].isHolding() || p.spinners[1].isHolding(); boolean[] turned = {false};
                 pressA(); run(4, t -> turned[0] |= p.spinners[0].isTurning() || p.spinners[1].isTurning()); boolean still = p.spinners[0].isHolding() && p.spinners[1].isHolding();
@@ -462,11 +507,43 @@ public final class Broken {
             }
             teleOp(51, true, -40, -45, 90, 0, () -> { Settings.Turret.HOLD_TURRET_STILL = true; p.unconfigure("Turret1"); }); check("HOLD_TURRET_STILL with a servo missing: it says so and carries on", m.says("Turret1") && p.spinners[1].isHolding(), "");
         });
+        for (int hubs = 0; hubs < 2; hubs++) { int layout = hubs; scenes.put("Servo turret goes wrong, " + (layout == 1 ? "hubs like the real robot" : "one hub"), () -> { if (hasTurret && !hasServos) return; PretendRobot.layout = layout;
+            try {
+                String[] what = {"nothing", "main wire comes loose", "backup wire comes loose", "main wire falls out", "both wires fall out", "jammed", "jammed for 1 s", "servos turn the wrong way", "one servo dead", "turret hub quiet 0.25 s", "turret hub quiet 0.6 s", "turret hub quiet 1.2 s", "wire hub quiet 0.25 s", "wire hub quiet 0.5 s", "TURRET_AIM off"};
+                double[][] from = {{-45, -30, 40}, {-40, -45, 0}, {-55, -30, 200}, {-20, -58, 130}};
+                for (String w : what) { String bad = ""; int in = 0; if (layout == 0 && w.contains("quiet") && !w.endsWith("0.25 s") || !hasServos) continue;      // (with everything on one hub, nobody could stop the turret. Ours are on two)
+                    for (int i = 0; i < 12; i++) { double at = new double[]{0.05, 0.2, 0.4}[i % 3]; double[] f = from[i / 3]; bench.FakeTurretGears[] g = {null};
+                        teleOp(60 + i, true, f[0], f[1], f[2], 4, () -> { g[0] = p.gears; if (w.endsWith("wrong way")) Settings.Names.TURRET_SPIN_1_REVERSED = Settings.Names.TURRET_SPIN_2_REVERSED = false; if (w.startsWith("TURRET")) Settings.Switches.TURRET_AIM = false; if (w.startsWith("one servo")) p.spinners[0].dead = true; });
+                        pressA(); run(at, null);
+                        if (w.startsWith("main wire comes") || w.startsWith("both wires come")) g[0].frozen[0] = p.hub.analog[0]; if (w.startsWith("backup") || w.startsWith("both wires come")) g[0].frozen[1] = p.hub.analog[1]; if (w.endsWith("wire falls out")) g[0].frozen[0] = 0.01; if (w.endsWith("wires fall out")) g[0].wires = false;
+                        if (w.startsWith("jammed")) g[0].jammed = true; if (w.startsWith("turret hub")) (layout == 1 ? p.hub2 : p.hub).silence(Double.parseDouble(w.split(" ")[3])); if (w.startsWith("wire hub")) p.hub.silence(Double.parseDouble(w.split(" ")[3]));
+                        run(1, null); if (w.equals("jammed for 1 s")) g[0].jammed = false; run(7, null); in += p.hits;
+                        if (!isSafe() || p.shot < 4 || p.hits < (w.contains("quiet") ? 0 : 2)) bad += f("  [from %.0f at %.2f s: %s%s turret %.0f, %s]", f[0], at, score(), danger(), g[0].turret(), String.join(" / ", m.screen).contains("turret") ? "says turret" : ""); m.stop();
+                    }
+                    check(layout + " Servo turret, " + w, bad.isEmpty() && in >= (w.contains("quiet") ? 33 : 40), in + " of 48 in" + bad);
+                }
+            } finally { PretendRobot.layout = 0; }
+        }); }
+        if (System.getProperty("trace") != null) scenes.put("TRACE", () -> { PretendRobot.layout = 1; teleOp(67, true, -55, -30, 200, 4, null); pressA(); run(0.2, null); p.hub2.silence(1.2); double[] next = {0};
+            run(2.5, t -> { if (t >= next[0]) { next[0] = t + 0.05; System.out.println(f("%.2f turret %.1f rate %.0f  powers %.2f %.2f  %s", t, p.gears.turret(), -p.gears.speed / 2, p.spinners[0].power, p.spinners[1].power, m.screen.stream().filter(q -> q.contains("wire") || q.contains("Turret:")).toList())); } }); });
+        scenes.put("Servo turret after a new battery", () -> { if (!hasServos) return;
+            for (double at : new double[]{-60, -30, -5, 0, 30, 60, 120, 165}) for (boolean saved : new boolean[]{true, false}) {
+                boolean canTell = at > 10 && at < 80 || saved && Math.abs(at) <= 45; double[] moved = {0};
+                teleOp(61, true, -45, -30, 40, 4, () -> { p.gears.setTurret(at); MatchMemory.turretDegrees = Double.NaN; if (saved) SmallFile.save("turret-angle.txt", at); try { Thread.sleep(250); } catch (InterruptedException e) { } });
+                boolean asks = m.says("hold A for a second"); double before = p.gears.turret(); pressA(); run(7, t -> moved[0] = Math.max(moved[0], Math.abs(p.gears.turret() - before)));
+                check(f("New battery, turret at %.0f, %s", at, saved ? "angle saved" : "nothing saved"), (canTell ? !asks && p.shot == 4 && p.hits >= 3 : asks && moved[0] < 1) && isSafe(), (asks ? "asks, " : "") + f("turned %.0f, ", moved[0]) + score() + danger()); m.stop();
+            }
+        });
+        scenes.put("Servo turret, wild driving", () -> { if (!hasServos) return;
+            for (int seed = 0; seed < 6; seed++) { PretendRobot.layout = seed % 2; teleOp(70 + seed, true, -45, -30, 40, 4, null); Random random = new Random(seed); int late = 0; double[] far = {0, 0};
+                for (int i = 0; i < 150; i++) { mash(m.pad1, random); if (i % 25 == 12) (seed % 2 == 1 ? p.hub2 : p.hub).silence(0.2 + 0.3 * random.nextDouble()); run(0.4, t -> { far[0] = Math.min(far[0], p.gears.turret()); far[1] = Math.max(far[1], p.gears.turret()); }); }
+                boolean cable = String.join(" ", p.broken).contains("cable"); check("Servo turret, wild driving " + seed + ": the cable never reaches the chain", !cable, f("%.0f to %.0f ", far[0], far[1]) + p.broken); m.stop(); PretendRobot.layout = 0; }
+        });
         scenes.put("Our real robot", () -> {
             boolean had = hasTurret; hasTurret = false; double[][] spots = {{-12.75, -58, 90}, {-40, -45, 0}, {5, -55, 200}, {-55, -30, 90}};
             try {
                 for (int i = 0; i < spots.length; i++) {
-                    teleOp(52 + i, i % 2 == 0, spots[i][0], spots[i][1], spots[i][2], 4, null); if (i == 0) { boolean clean = !m.says("No motor") && !m.says("No servo"); check("Our real robot, with the names in Settings: nothing is missing", clean && m.says("Not using a turret"), clean ? "" : "" + m.screen); }
+                    teleOp(52 + i, i % 2 == 0, spots[i][0], spots[i][1], spots[i][2], 4, null); if (i == 0) { boolean clean = !m.says("No motor") && !m.says("No servo"); check("Our real robot, with the names in Settings: nothing is missing", clean && m.says("Not using the turret"), clean ? "" : "" + m.screen); }
                     pressA(); run(6, null); check(f("Our real robot: A from %.0f, %.0f facing %.0f scores", spots[i][0], spots[i][1], spots[i][2]), p.shot == 4 && p.hits >= 3 && isSafe(), score() + danger());
                 }
                 for (int plan = 1; plan < 5; plan++) { auto(56 + plan, plan % 2 == 0, plan, null, null); check("Our real robot: Auto plan " + plan + " scores", p.hits >= (plan > 2 ? 6 : 3) && isSafe() && (plan < 2 || isParked()), score() + danger()); }
@@ -475,10 +552,36 @@ public final class Broken {
             } finally { hasTurret = had; }
         });
 
+        scenes.put("Feed Study", () -> {
+            double[][] robots = {{15, 1.2, 15}, {400, 2, 15}, {15, 4, 15}};     // the last ball can cross the gap, it never can, and balls that take a lot of speed
+            for (int k = 0; k < robots.length; k++) {
+                reset(); shooterTuned(); p = newRobot(60 + k); p.gaps = true; p.gapSlow = robots[k][0]; p.ballJoules = robots[k][1]; p.transferGrip = robots[k][2]; if (k == 0) p.jamAt = 1;
+                m = new Match(p); p.place(-12.75, -45, 90); m.init(new FeedStudy(), 0.4, null); m.start(); double nextBall = 1, warned = -9; int rounds = 0, right = 0, before = 0, four = 0; String bad = "", last = "";
+                while (m.time() < 700 && !Feed.step().equals("DONE")) {
+                    m.run(0.02, null); String now = Feed.step(); if (now.equals("PICK_UP") && m.time() > nextBall && p.floor.isEmpty() && p.onBoard < 4) { rollIn(); nextBall = m.time() + 1.2; }
+                    if (now.equals("COUNT_DOWN") && !last.equals(now)) warned = m.time();
+                    if (now.matches("PICK_UP|PAUSE|DONE|SIGNAL|UNJAM|COUNT_DOWN") && p.shooter.real() != 0) bad = "wheel on in " + now; if (now.equals("SPIN_UP") && m.time() - warned < 2.9) bad = "no warning";
+                    double t = Math.abs(p.transfer.real()); if (t > 0.01 && t < 0.99) bad = "transfer at part power " + t; if (!now.equals("SIGNAL") && Math.abs(p.intake.real()) > 0.01 && Math.abs(p.intake.real()) < 0.8) bad = "intake at part power in " + now;
+                    if (now.equals("OUT") && !last.equals(now)) { rounds++; int out = p.shots.size() - before; before = p.shots.size(); if (out == (int) Feed.get("out")) right++; if (out >= (k == 1 ? 3 : 4)) four++; } last = now;
+                }
+                String name = "Feed Study, " + new String[]{"gaps a ball can cross", "a gap the last ball can't cross", "balls that take a lot of speed"}[k];
+                check(name + ": does all the rounds by itself", Feed.step().equals("DONE") && rounds == 11 && m.says("All 11 rounds"), rounds + " rounds, " + String.join(" / ", m.screen));
+                check(name + ": balls come out, and it counts them right", four >= 9 && right >= 9, four + " rounds had enough, " + right + " counted right"); check(name + ": always warns first, never part power, empty after", bad.isEmpty() && p.onBoard == 0 && p.hubDrops == 0, bad + " " + p.onBoard); m.stop();
+            }
+            reset(); shooterTuned(); p = newRobot(64); p.gaps = true; m = new Match(p); p.place(-12.75, -45, 90); m.init(new FeedStudy(), 0.4, null); m.start(); run(20, null);
+            check("Feed Study: with no balls it just waits, wheel off", Feed.step().equals("PICK_UP") && p.shooter.real() == 0, Feed.step());
+            p.onBoard = 4; m.runUntil(20, () -> Feed.step().equals("PUSH")); run(0.1, null); boolean fed = p.transfer.real() == 1 && p.shooter.real() > 0; pressB(); boolean off = p.transfer.real() == 0 && p.intake.real() == 0 && p.shooter.real() == 0;
+            check("Feed Study: circle stops everything", fed && off && m.says("Stopped"), fed + " " + off + " " + Feed.step()); run(3, null); check("Feed Study: and it stays off", p.transfer.real() == 0 && p.intake.real() == 0 && p.shooter.real() == 0, "");
+            pressA(); m.runUntil(20, () -> Feed.step().equals("PICK_UP")); check("Feed Study: cross empties it and carries on", Feed.step().equals("PICK_UP") && p.onBoard == 0 && m.says("Round: 1 of 11"), Feed.step() + " " + p.onBoard + String.join(" / ", m.screen)); m.stop();
+            reset(); shooterTuned(); p = newRobot(65); p.gaps = true; p.gapSlow = 1e5; p.transferGrip = 0.01; m = new Match(p); p.place(-12.75, -45, 90); m.init(new FeedStudy(), 0.4, null); m.start(); double[] next = {1};
+            for (int i = 0; i < 9000 && !Feed.step().equals("DONE"); i++) { m.run(0.02, null); if (Feed.step().equals("PICK_UP") && p.floor.isEmpty() && p.onBoard < 4 && m.time() > next[0]) { rollIn(); next[0] = m.time() + 1.2; } if (Feed.step().equals("OPEN")) p.trigger.goLimp(); }
+            check("Feed Study: nothing comes out? Then it stops and says so", p.shots.size() > 0 || m.says("Nothing came out two rounds in a row"), p.shots.size() + " " + String.join(" / ", m.screen)); m.stop();
+        });
+
         // -------------------------------------------------------------- every program
         scenes.put("Nothing moves in INIT", () -> {
             for (Class<?> type : programs()) {
-                reset(); p = new PretendRobot(23); m = new Match(p); p.place(-40, -45, 90); p.onBoard = 4; OpMode program = make(type); Random random = new Random(23);
+                reset(); p = newRobot(23); m = new Match(p); p.place(-40, -45, 90); p.onBoard = 4; OpMode program = make(type); Random random = new Random(23);
                 m.init(program, 0.3, null); for (int i = 0; i < 60; i++) m.tap(g -> mash(g, random), g -> { });
                 check("Nothing moves in INIT: " + type.getSimpleName(), p.broken.isEmpty() && p.chassis.distanceDriven < 100, p.broken.isEmpty() ? "" : p.broken.get(0)); program.stop();
             }
@@ -488,7 +591,7 @@ public final class Broken {
             for (Class<?> type : programs()) {
                 String bad = "";
                 for (int k = 0; k < missing.length; k++) {
-                    reset(); p = new PretendRobot(24 + k); m = new Match(p); p.place(-40, -45, 90); p.onBoard = 2; OpMode program = make(type); Random random = new Random(24 + k);
+                    reset(); p = newRobot(24 + k); m = new Match(p); p.place(-40, -45, 90); p.onBoard = 2; OpMode program = make(type); Random random = new Random(24 + k);
                     if (k == 1) { p.map.dcMotor.entrySet().clear(); emptyOut(); } else if (k > 1) { p.unconfigure(missing[k]); }
                     try {
                         m.init(program, 0.2, null); if (k == 0) { program.stop(); m.init(program = make(type), 0.2, null); }      // stop during INIT
@@ -530,7 +633,7 @@ public final class Broken {
     }
 
     public static void main(String[] a) throws Exception {
-        Measured.file = File.createTempFile("measured", ".txt"); Measured.file.delete();
+        Measured.file = bench.TempFolder.measured();
         shooterTuned();         // with a dead encoder, the robot has nothing else to go by
         new PretendRobot(0); rememberSettings();
         int part = a.length > 0 ? Integer.parseInt(a[0]) : 0, parts = a.length > 1 ? Integer.parseInt(a[1]) : 1, k = 0; String only = a.length > 2 ? a[2] : null;

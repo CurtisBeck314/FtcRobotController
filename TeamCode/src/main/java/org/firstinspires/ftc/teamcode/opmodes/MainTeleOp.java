@@ -44,7 +44,7 @@ import org.firstinspires.ftc.teamcode.shared.Pose;
  *                    To swap the two sticks, set RIGHT_STICK_DRIVES in Settings to false.
  *   Left trigger     slow              Right trigger   feed, no matter what (waits up to a second for the wheel)
  *   Right bumper     intake on/off. When we count four it stops. Press it again and HOLD it to run the intake anyway.
- *   Left bumper      push balls out (hold). After a second and a half we call the robot empty.
+ *   Left bumper      push balls out (hold). That empties the robot, so the count goes to 0.
  *   D-pad up/down    fix the ball count by one
  *   D-pad left/right which end of our hive is up, as you see it from your driver station. You only need
  *                    it for B. A and X figure it out from which side of the hive you're on.
@@ -58,8 +58,8 @@ import org.firstinspires.ftc.teamcode.shared.Pose;
  * opens and closes by itself: open while we shoot, closed the rest of the time.
  *
  * During INIT nothing moves, except that the trigger closes:
- *   X blue alliance, B red alliance. If there's a turret motor: hold A for a second if the turret is facing the front and
- *   the screen says it isn't.
+ *   X blue alliance, B red alliance. Hold A for a second if the turret is facing the front and the screen
+ *   says it isn't, or asks. (Only for a turret that turns.)
  *
  * Gamepad 2 can do the D-pad, the bumpers and the menu too, if there's a second driver. It can also
  * fix the aim if every shot misses the same way:
@@ -77,7 +77,6 @@ public class MainTeleOp extends OpMode {
     private final ElapsedTime sinceText = new ElapsedTime();
     private final ElapsedTime startHeld = new ElapsedTime();
     private final ElapsedTime bumperHeld = new ElapsedTime();
-    private final ElapsedTime outHeld = new ElapsedTime();
     private final ElapsedTime triggerHeld = new ElapsedTime();
 
     private boolean backupShotsOn;          // the Y switch
@@ -183,8 +182,8 @@ public class MainTeleOp extends OpMode {
         }
         if (backupShotsOn) {
             if (a) pressBackupShot(Settings.Spots.STRAIGHT);
-            if (b) pressBackupShot(isTurretFixed() ? Settings.Spots.CORNER_NO_TURRET : Settings.Spots.HIVE_ON_RIGHT);
-            if (x) pressBackupShot(isTurretFixed() ? Settings.Spots.CORNER_NO_TURRET : Settings.Spots.HIVE_ON_LEFT);
+            if (b) pressBackupShot(isCornerDiagonal() ? Settings.Spots.CORNER_NO_TURRET : Settings.Spots.HIVE_ON_RIGHT);
+            if (x) pressBackupShot(isCornerDiagonal() ? Settings.Spots.CORNER_NO_TURRET : Settings.Spots.HIVE_ON_LEFT);
         } else {
             if (a) pressMode(Mode.QUICK);
             if (b) pressMode(Mode.MOVING);
@@ -321,10 +320,6 @@ public class MainTeleOp extends OpMode {
         else if (rightHeld) robot.askIntake(Intake.Ask.ANYWAY);
         else if (intakeOn) robot.askIntake(Intake.Ask.IN);
         else robot.askIntake(Intake.Ask.OFF);
-
-        // The left bumper always pushes every ball out, so then it's empty.
-        if (!leftHeld) outHeld.reset();
-        else if (outHeld.seconds() > Settings.Intake.PUSH_OUT_SECONDS) robot.balls.setOnBoard(0);
     }
 
     private void shootTask() {
@@ -463,7 +458,7 @@ public class MainTeleOp extends OpMode {
         telemetry.addData("Mode", mode + (backupShotsOn ? "   BACKUP SHOTS ON (Y)" : ""));
         if (backupShotsOn && robot.turret.isBroken()) {
             telemetry.addLine("THE TURRET QUIT. Turn the ROBOT until the turret itself points at the hive.");
-        } else if (backupShotsOn && isTurretFixed()) {
+        } else if (backupShotsOn && isCornerDiagonal()) {
             telemetry.addLine("CORNER (B or X): back in until BOTH back corners touch the walls.");
         } else if (backupShotsOn) {
             double left = robotHasToTurn(Settings.Spots.HIVE_ON_LEFT), right = robotHasToTurn(Settings.Spots.HIVE_ON_RIGHT);
@@ -502,9 +497,14 @@ public class MainTeleOp extends OpMode {
         showReminders();
     }
 
-    /** True when the turret always faces the front, because it has no motor or it's switched off. */
+    /** True when the turret always faces the front, because nothing turns it or it's switched off. */
     private boolean isTurretFixed() {
         return !robot.turret.canTurn() && !robot.turret.isBroken();
+    }
+
+    /** True when the corner shot is with both back corners on the walls. Our two servos do it the same way, so drivers only learn one spot. */
+    private boolean isCornerDiagonal() {
+        return robot.turret.hasWires() || isTurretFixed();
     }
 
     /** How many degrees the robot has to turn by itself for this backup shot, because the turret can't turn that far. Left is positive. */

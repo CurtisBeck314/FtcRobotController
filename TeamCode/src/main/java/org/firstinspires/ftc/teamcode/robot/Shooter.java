@@ -46,20 +46,21 @@ public final class Shooter {
     /**
      * Call once per loop. Returns true when a ball just went through.
      *
-     * @param feeding true while the transfer is pushing balls in (and for a moment after). Only then can it count.
+     * @param feeding  true while the transfer is pushing balls in (and for a moment after). Only then can it count.
+     * @param mayLearn false when balls might go through that it isn't counting. Then it doesn't change its trim.
      */
-    public boolean update(double dt, double batteryVolts, boolean feeding) {
+    public boolean update(double dt, double batteryVolts, boolean feeding, boolean mayLearn) {
         wheel.update(dt, batteryVolts);
         boolean canCount = feeding && wheel.getTarget() > 50 && !wheel.isEncoderDead();
         double bite = biteAt(wheel.getTarget());
         boolean shot = shots.update(wheel.getLostRpm(), canCount, dt, bite);
-        wheel.learnTrim(shots.getForgiven());
+        if (mayLearn) wheel.learnTrim(shots.getForgiven());
         if (shot) wheel.ballWentThrough(bite);
 
         if (backRoller != null) {
             backRoller.update(dt, batteryVolts);
             // Nothing tells the roller's balls apart from its mistakes, so it only learns between shots.
-            if (!feeding) backRoller.learnTrim(backRoller.getLostRpm() - rollerLost);
+            if (!feeding && mayLearn) backRoller.learnTrim(backRoller.getLostRpm() - rollerLost);
             rollerLost = backRoller.getLostRpm();
         }
         return shot;

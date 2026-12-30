@@ -53,7 +53,8 @@ public final class ShotCounter {
                 missing = 0;
             }
         }
-        if (missing > rpmPerBall * Settings.Counting.BITE_TO_COUNT && sinceShot > SMALLEST_GAP) {
+        double line = Math.max(Settings.Counting.SMALLEST_DIP, rpmPerBall * Settings.Counting.BITE_TO_COUNT);
+        if (missing > line && sinceShot > SMALLEST_GAP) {
             expected -= rpmPerBall;
             sinceShot = 0;
             finished = false;
@@ -67,7 +68,7 @@ public final class ShotCounter {
         return forgiven;
     }
 
-    /** RPM missing right now. Crossing RPM_PER_BALL * BITE_TO_COUNT counts a ball. */
+    /** RPM missing right now. Crossing RPM_PER_BALL * BITE_TO_COUNT counts a ball, but never less than SMALLEST_DIP. */
     public double getMissing() {
         return missing;
     }

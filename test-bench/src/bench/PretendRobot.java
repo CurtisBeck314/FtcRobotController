@@ -41,6 +41,27 @@ public final class PretendRobot implements World.Thing {
     /** How hard and how long a ball holds the intake back. */ public double ballNm = 0.044, ballSeconds = 0.30; /** Like the real robot on Dec 29, 2026: each ball adds 0.45 to 0.75 amps for 0.3 s, three rub 2.4 amps more, four rub 4.8 more, and five get stuck. */ public double threeNm = 0.176, fullNm = 0.352, fiveNm = 0.7, shakeNm = 0.003; private double shake; private final List<double[]> drags = new ArrayList<>(); private final Random ballDice = new Random(7);
     /** How long a ball rubs on the wheel. Softer balls take longer. */ public double biteSeconds = 0.025;
 
+    // ---- gaps between the rollers, like on the real robot: a ball in a gap only moves if another one pushes it, or by its own speed
+    /** Where every ball is, in inches from the front: [place, speed]. Intake 0 to 8, a gap, transfer 9 to 15, a gap with the trigger at 16, and the wheel at 17. */ public boolean gaps = false; public final List<double[]> chain = new ArrayList<>();
+    /** How fast a ball slows down in a gap, and how fast the transfer gets it going, in inches per second per second. */ public double gapSlow = 15, transferGrip = 15; public static final double WIDE = 2.8;
+    /** The next ball gets stuck next to another one, and only backing up helps. */ public int jamAt = -1; public boolean jammed = false; public int fellOut = 0;
+    private void moveChain(double dt) {
+        while (chain.size() > onBoard) chain.remove(chain.size() - 1);
+        while (chain.size() < onBoard) chain.add(new double[]{chain.isEmpty() ? 14.6 : Math.min(0.5, chain.get(chain.size() - 1)[0] - WIDE), 0});
+        boolean open = isGateOpen();
+        for (double[] b : chain) {
+            boolean in = b[0] < 8, up = b[0] >= 9 && b[0] < 15; double goal = in ? intakeSpin.w / 2 : transferSpin.w / 12, grip = (in ? 800 : transferGrip * 4) * dt;
+            if (in || up) b[1] += Math.max(-grip, Math.min(up && goal > b[1] ? transferGrip * dt : grip, goal - b[1]));
+            else if (Math.abs(b[1]) > gapSlow * dt + 0.01) b[1] -= Math.signum(b[1]) * gapSlow * dt; else b[1] = -3;
+            b[0] += b[1] * dt;
+        }
+        for (int i = chain.size() - 1; i > 0; i--) { double[] rear = chain.get(i), front = chain.get(i - 1); if (front[0] - rear[0] < WIDE) { front[0] = rear[0] + WIDE; if (rear[1] > front[1]) front[1] = rear[1]; else rear[1] = front[1]; } }
+        if (!open && !chain.isEmpty() && chain.get(0)[0] > 14.6) { chain.get(0)[0] = 14.6; chain.get(0)[1] = 0; }
+        for (int i = 1; i < chain.size(); i++) { double most = chain.get(i - 1)[0] - WIDE; if (chain.get(i)[0] > most) { chain.get(i)[0] = most; chain.get(i)[1] = Math.min(chain.get(i)[1], chain.get(i - 1)[1]); } }
+        if (open && !chain.isEmpty() && chain.get(0)[0] >= 17) { chain.remove(0); fire(); }
+        if (!chain.isEmpty() && chain.get(chain.size() - 1)[0] < -1 && intakeSpin.w < -2) { chain.remove(chain.size() - 1); onBoard--; fellOut++; }
+    }
+
     // ---- balls
     public final List<double[]> floor = new ArrayList<>();           // x, y, and how much it weighs if it isn't 1 (a yellow one)
     /** When the hive tips, do the balls fall out on the floor? */ public boolean spills = false;
@@ -69,11 +90,11 @@ public final class PretendRobot implements World.Thing {
         rf = new FakeMotor(hd, "rfm", drive, chassis.wheels[2], 1); rb = new FakeMotor(hd, "rbm", drive, chassis.wheels[3], 1);
         intakeSpin = new FakeMotor.Spin(4.2e-4, 0.05, 0.0004); intake = new FakeMotor(hs, "Intake", MotorSpec.goBilda(5.2), intakeSpin, 1);
         transferSpin = new FakeMotor.Spin(3e-4, 0.05, 0.0004); transfer = new FakeMotor(hs, "Transfer", MotorSpec.goBilda(5.2), transferSpin, 1);
-        wheel = new FakeMotor.Spin(5e-4, 0.01, 2.0e-5); MotorSpec bare = MotorSpec.goBilda(1);
+        wheel = new FakeMotor.Spin(1.70e-4, 0.0249, 6e-5); MotorSpec bare = new MotorSpec(5293, 0.1442, 9.2, 0.25, 28);
         helper = new FakeMotor(hs, "RightShooter", bare, wheel, 1); helper.drivesLoad = false;
         shooter = new FakeMotor(hs, "LeftShooter", bare, wheel, 1); shooter.partner = helper;
         trigger = new FakeServo(hs, "Trigger", 0.5);          // somebody left it open, so the code really has to close it
-        for (int i = 0; i < 2; i++) spinners[i] = new FakeSpinningServo(hs, "Turret" + (i + 1)); gears = new FakeTurretGears(hub, spinners); hub.isControlHub = true;
+        for (int i = 0; i < 2; i++) spinners[i] = new FakeSpinningServo(i == 0 ? hs : hub, "Turret" + (i + 1)); gears = new FakeTurretGears(hub, spinners); hub.isControlHub = true;
         // turret: 2150 ticks per turn means a 13.7 gearbox (384.5 ticks) and 5.6 to 1 on the ring
         turretSpin = new FakeMotor.Spin(0.03 / (5.6 * 5.6), 0.06, 0.004); turret = new FakeMotor(hs, "turret", drive, turretSpin, 1);
         pinpoint = new GoBildaPinpointDriver(hub, chassis);
@@ -94,13 +115,12 @@ public final class PretendRobot implements World.Thing {
     }
 
     /** The wheel of the real robot, from "2 Shooter Tuner" on Dec 29 at 2:10 PM. It's three times lighter than our first guess, and it rubs more. */
-    public void realWheel() {
-        wheel.inertia = 1.70e-4; wheel.rubNm = 0.0249; wheel.dragNmPerRadS = 6e-5; helper.spec = shooter.spec = new MotorSpec(5293, 0.1442, 9.2, 0.25, 28);
+    public static void realNumbers() {
         org.firstinspires.ftc.teamcode.Settings.Shooter.KS = 1.0354; org.firstinspires.ftc.teamcode.Settings.Shooter.KV = 0.0024671; org.firstinspires.ftc.teamcode.Settings.Shooter.KA = 7.4233e-4;
-        org.firstinspires.ftc.teamcode.Settings.Shooter.KP = 0.012372; org.firstinspires.ftc.teamcode.Settings.Shooter.COAST = 2261.2;
+        org.firstinspires.ftc.teamcode.Settings.Shooter.KP = 0.012372; org.firstinspires.ftc.teamcode.Settings.Counting.RPM_PER_BALL = 160; org.firstinspires.ftc.teamcode.Settings.Shooter.COAST = 2261.2;
     }
     double turretPushOk = 0;
-    public double turretAngle() { return turretSpin.a / turretGear; }
+    /** Where the shooter points, whatever turned it: the motor, the two servos or a hand. */ public double turretAngle() { return turretSpin.a / turretGear + Math.toRadians(gears.turret()); }
     public double wheelRpm() { return wheel.w * 60 / (2 * Math.PI); }
 
     public void place(double x, double y, double degrees) { chassis.x = x; chassis.y = y; chassis.h = Math.toRadians(degrees); chassis.vf = chassis.vl = chassis.w = 0; }
@@ -111,8 +131,10 @@ public final class PretendRobot implements World.Thing {
 
     @Override public void step(double dt) {
         double t = world.t;
+        // the servo turret's cable reaches the chain at about 180 degrees to the left and 90 to the right
+        if (gears.turret() > 180 || gears.turret() < -90) broke("the turret's cable reached the chain");
         // turret hard stops
-        double limitNow = turretSpin.a < 0 && !Double.isNaN(turretLimitRight) ? turretLimitRight : turretLimit; if (Math.abs(turretAngle()) > limitNow) { turretSpin.a = Math.signum(turretSpin.a) * limitNow * turretGear; if (turretSpin.w * turretSpin.a > 0) { if (Math.abs(turretSpin.w) > 3) broke("turret hit its hard stop at speed"); turretSpin.w = 0; } if (Math.abs(turret.real()) > 0.3 && Math.signum(turret.power * turret.mounted) == Math.signum(turretSpin.a) && world.t > turretPushOk) broke(String.format("turret motor pushing %.2f into its hard stop", turret.real())); } else turretPushOk = world.t + 0.15;
+        double limitNow = turretSpin.a < 0 && !Double.isNaN(turretLimitRight) ? turretLimitRight : turretLimit; if (Math.abs(turretSpin.a / turretGear) > limitNow) { turretSpin.a = Math.signum(turretSpin.a) * limitNow * turretGear; if (turretSpin.w * turretSpin.a > 0) { if (Math.abs(turretSpin.w) > 3) broke("turret hit its hard stop at speed"); turretSpin.w = 0; } if (Math.abs(turret.real()) > 0.3 && Math.signum(turret.power * turret.mounted) == Math.signum(turretSpin.a) && world.t > turretPushOk) broke(String.format("turret motor pushing %.2f into its hard stop", turret.real())); } else turretPushOk = world.t + 0.15;
 
         if (!falling.isEmpty()) for (Iterator<double[]> i = falling.iterator(); i.hasNext();) { double[] b = i.next(); if (t > b[0]) { i.remove(); if (spills) floor.add(new double[]{b[1], b[2], b[3]}); } }
 
@@ -121,17 +143,20 @@ public final class PretendRobot implements World.Thing {
         if (in > 0.4) for (Iterator<double[]> i = floor.iterator(); i.hasNext();) {
             double[] b = i.next(); double dx = b[0] - chassis.x, dy = b[1] - chassis.y;
             double fwd = dx * Math.cos(chassis.h) + dy * Math.sin(chassis.h), left = -dx * Math.sin(chassis.h) + dy * Math.cos(chassis.h);
-            if (fwd > 7 && fwd < 11.5 && Math.abs(left) < 8.5 && t > intakeDragUntil) {
+            if (fwd > 7 && fwd < 11.5 && Math.abs(left) < 8.5 && t > intakeDragUntil && !jammed) {
+                if (jamAt == onBoard) { jammed = true; jamAt = -1; continue; }
                 i.remove(); onBoard++; pickedUp++; kinds.add(b.length > 2 ? b[2] : 1.0); intakeDragUntil = t + apart; drags.add(new double[]{t + ballSeconds, ballNm * (0.75 + 0.5 * ballDice.nextDouble())}); mostOnBoard = Math.max(mostOnBoard, onBoard);
                 if (onBoard > 4) { timesOverFour++; overAt.add(t); }
             }
         }
+        if (jammed && intake.real() < -0.3) jammed = false; if (jammed && intakeSpin.w > 0) intakeSpin.w = 0;
         // running backwards pushes a fifth ball back out
         if (intakeSpin.w < -8 && onBoard > 4) { onBoard--; floor.add(new double[]{chassis.x + 18 * Math.cos(chassis.h), chassis.y + 18 * Math.sin(chassis.h)}); }
-        shake += -shake * dt / 0.02 + shakeNm * Math.sqrt(2 * dt / 0.02) * ballDice.nextGaussian(); drags.removeIf(d -> t > d[0]); double held = 0; for (double[] d : drags) held += d[1]; intakeSpin.extraNm = Math.max(-0.02, held + shake + (onBoard >= 5 ? fiveNm : onBoard == 4 ? fullNm : onBoard == 3 ? threeNm : 0));
+        shake += -shake * dt / 0.02 + shakeNm * Math.sqrt(2 * dt / 0.02) * ballDice.nextGaussian(); drags.removeIf(d -> t > d[0]); double held = 0; for (double[] d : drags) held += d[1]; intakeSpin.extraNm = Math.max(-0.02, held + shake + (jammed ? 0.9 : onBoard >= 5 ? fiveNm : onBoard == 4 ? fullNm : onBoard == 3 ? threeNm : 0));
 
         // a ball that's up at the closed trigger stops the transfer (the real robot, Dec 29)
         if (onBoard == 0) atTrigger = Double.NaN; else if (Double.isNaN(atTrigger)) atTrigger = t + 0.3;
+        if (gaps) { moveChain(dt); atTrigger = !chain.isEmpty() && chain.get(0)[0] > 14.5 ? t - 1 : t + 1; }
         if (transferStalls && t > atTrigger && !isGateOpen() && transferSpin.w > 0) {
             transferSpin.w = 0;
             // The real robot, Dec 29: stuck at part power, the hub stops answering for 0.25 to 1.2 s at a time. At full power or off it doesn't.
@@ -140,7 +165,7 @@ public final class PretendRobot implements World.Thing {
 
         // feed: the transfer pushes balls into the wheel, no matter what the code meant. Unless the trigger is in the way.
         double feed = isGateOpen() ? transferSpin.w / 100 : 0;       // about 1 at full speed
-        if (feed > 0.15 && onBoard > 0) {
+        if (gaps) feedProgress = 0; else if (feed > 0.15 && onBoard > 0) {
             feedProgress += feed * dt;
             if (feedProgress > nextNeeds) { feedProgress = 0; nextNeeds = feedGapSeconds * (1 + 0.12 * random.nextGaussian()); fire(); }
         } else if (feed < 0.05 && feedProgress > 0) feedProgress = Math.max(0, feedProgress - 0.2 * dt);

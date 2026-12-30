@@ -30,6 +30,10 @@ public final class MatchMemory {
     public static double turretLastTicks = 0;
     /** True if it stopped seeing the turret move, or the encoder started over at 0. Either way, the front might be wrong now. */
     public static boolean turretBroke = false;
+    /** Where the two servos last had the turret, in degrees from the front. NaN if nobody knows. */
+    public static double turretDegrees = Double.NaN;
+    /** That number is from the file, so somebody could have turned the turret by hand since then. */
+    public static boolean turretFromFile = false;
 
     private MatchMemory() {
     }
@@ -46,5 +50,7 @@ public final class MatchMemory {
         turretFrontTicks = Double.NaN;
         turretLastTicks = 0;
         turretBroke = false;
+        turretDegrees = Double.NaN;
+        turretFromFile = false;
     }
 }
