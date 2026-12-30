@@ -39,6 +39,7 @@ public final class Robot {
     public final Intake intake;
     public final Transfer transfer;
     public final Trigger trigger;
+    private final BackUp backUp = new BackUp();
     public final Shooter shooter;
     public final Turret turret;
     public final BallTracker balls = new BallTracker();
@@ -283,7 +284,7 @@ public final class Robot {
         if (hubsAnswered || turret.hasWires()) turret.look(dt, analogVolts, clock.seconds() - wiresAt, everyHub);
         position.update(drive.getEffort(), drive.getExpectedMotion(position.getPose().heading));
         ballInNow = cameIn > 0;
-        balls.update(cameIn, shotNow, isFeeding(), !shooter.getWheel().isEncoderDead());
+        balls.update(cameIn, shotNow, isFeeding(), !shooter.getWheel().isEncoderDead(), backUp.isBackingUp());
         if (balls.getOnBoard() == 0 && lastOnBoard > 0) transfer.robotIsEmpty();
         lastOnBoard = balls.getOnBoard();
 
@@ -542,19 +543,22 @@ public final class Robot {
         Intake.Ask ask = intakeAsk;
         boolean alreadyPullingIn = ask == Intake.Ask.IN && !balls.isFull() && !intake.isJammed();
         if (feeding && ask != Intake.Ask.OUT && !alreadyPullingIn) {
-            // The intake helps push balls up, but not until the first one is out. Otherwise it
-            // could grab a fifth ball while we still hold four, which is a foul.
-            boolean firstIsOut = balls.getShots() > shotsBeforeFeed
-                    || (!fullBeforeFeed && sinceFeedStarted.seconds() > Settings.Transfer.INTAKE_WAIT_SECONDS);
+            // The intake helps push balls up. Without FULL_PUSH it first waits for one to be out, so it can't grab a fifth.
+            boolean firstIsOut = Settings.Transfer.FULL_PUSH || balls.getShots() > shotsBeforeFeed
+                    || sinceFeedStarted.seconds() > Settings.Transfer.INTAKE_WAIT_SECONDS * (fullBeforeFeed ? 3 : 1);
             ask = firstIsOut ? Intake.Ask.ANYWAY : Intake.Ask.OFF;
         }
+        // A ball that stays behind is in a gap between the rollers. Back up a little, and then push it again.
+        backUp.update(feeding && intakeAsk != Intake.Ask.OUT, balls.getOnBoard(), shotNow || ballInNow);
+        if (backUp.isBackingUp()) ask = backUp.isIntakeBackingUp() ? Intake.Ask.OUT : Intake.Ask.OFF;
         intake.update(ask, balls.isFull());
         // Pushing out always empties the robot, whichever program asked for it.
         if (intakeAsk != Intake.Ask.OUT) sinceNotPushingOut.reset();
         else if (sinceNotPushingOut.seconds() > Settings.Intake.PUSH_OUT_SECONDS) balls.setOnBoard(0);
 
         transfer.setBattery(now.batteryVolts);
-        if (feeding) transfer.setState(Transfer.State.FEED);
+        if (backUp.isBackingUp()) transfer.setState(Transfer.State.OUT);
+        else if (feeding) transfer.setState(Transfer.State.FEED);
         else if (wantToFeed) transfer.setState(Transfer.State.OFF);         // waiting for the trigger
         else if (intakeAsk == Intake.Ask.OUT) transfer.setState(Transfer.State.OUT);
         else if (intake.getState() == Intake.State.IN && trigger.isClosed()) transfer.setState(Transfer.State.PICKUP);
@@ -609,9 +613,9 @@ public final class Robot {
         live.stop();
     }
 
-    /** True while the transfer is really pushing balls into the wheel. */
+    /** True while the transfer is really pushing balls into the wheel, or backing up to push the last ones again. */
     public boolean isFeeding() {
-        return transfer.getState() == Transfer.State.FEED;
+        return transfer.getState() == Transfer.State.FEED || backUp.isBackingUp();
     }
 
     /** The shot is ready, or the driver said so. It's not feeding yet if the trigger is still opening. */

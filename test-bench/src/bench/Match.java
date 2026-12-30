@@ -13,6 +13,7 @@ public final class Match {
     public final Gamepad pad1 = new Gamepad(), pad2 = new Gamepad();   // what the driver's fingers are doing
     public List<String> screen = new ArrayList<>(); private List<String> writing = new ArrayList<>();
     public final List<Double> loopMs = new ArrayList<>();
+    /** The real robot's loops took 15 to 40 ms (Dec 29). -Dslow=18 adds that many ms to every loop, sometimes more and sometimes less. */ public static double SLOW = Double.parseDouble(System.getProperty("slow", "0")); private final java.util.Random slowDice = new java.util.Random(3);
     public double startedAt; public static double thinking = 0.0008;
 
     public Match(PretendRobot robot) { this.robot = robot; }
@@ -50,7 +51,7 @@ public final class Match {
         double end = robot.world.t + seconds;
         while (robot.world.t < end - 1e-9) {
             if (driver != null) driver.accept(time());
-            double before = robot.world.t; pads(); op.loop(); flush();
+            double before = robot.world.t; pads(); op.loop(); flush(); if (SLOW > 0) robot.world.advance(SLOW * (0.4 + 1.2 * slowDice.nextDouble()) / 1000);
             robot.world.advance(thinking);     // thinking time
             loopMs.add((robot.world.t - before) * 1000);
         }

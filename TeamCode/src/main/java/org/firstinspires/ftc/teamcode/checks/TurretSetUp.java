@@ -40,12 +40,13 @@ final class TurretSetUp {
     private boolean done;
 
     /**
+     * @param uses       which of the two servos have a gear on the turret
      * @param frontVolts what the 8 sockets say when the turret faces the front
      * @param mainClimbs true if the volts of the main wire go up when the turret turns left. The same for backupClimbs
      * @param reversed   true for a servo where more power turns the turret right
      * @param power      the powers from the SWEEP, and how fast the turret went at each one
      */
-    TurretSetUp(HardwareMap hardwareMap, int main, int backup, double[] frontVolts, boolean mainClimbs, boolean backupClimbs, boolean[] reversed,
+    TurretSetUp(HardwareMap hardwareMap, boolean[] uses, int main, int backup, double[] frontVolts, boolean mainClimbs, boolean backupClimbs, boolean[] reversed,
                 double[] power, double[] speed, double startPower, double late) {
         this.hardwareMap = hardwareMap;
         this.main = main;
@@ -53,6 +54,8 @@ final class TurretSetUp {
         for (int i = 0; i < 8; i++) least[i] = 9;
         // The programs leave the turret alone until all of this is done and saved.
         Measured.put("Turret.SERVOS_CHECKED", 0);
+        Measured.put("Turret.USE_SERVO_1", uses[0] ? 1 : 0);
+        Measured.put("Turret.USE_SERVO_2", uses[1] ? 1 : 0);
         Measured.put("Names.TURRET_SPIN_1_REVERSED", reversed[0] ? 1 : 0);
         Measured.put("Names.TURRET_SPIN_2_REVERSED", reversed[1] ? 1 : 0);
         Measured.put("Turret.WIRE_SOCKET", main);
@@ -74,7 +77,7 @@ final class TurretSetUp {
      * Call it every loop while somebody holds the button.
      *
      * @param degrees where the turret is, the way the check itself counts it
-     * @return the power for both servos, + is left. NaN when the real aiming code is already doing that
+     * @return the power for the servos, + is left. NaN when the real aiming code is already doing that
      */
     double loop(double seconds, double degrees, double[] volts) {
         if (Double.isNaN(stepStart)) {

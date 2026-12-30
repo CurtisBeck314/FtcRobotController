@@ -34,8 +34,8 @@ public class SimpleTeleOp extends OpMode {
     private static final double SHOOTER_POWER = 0.85;
 
     // The servo called "Trigger" is a gate between the transfer and the shooter. No ball gets through while it's closed.
-    private static final double TRIGGER_CLOSED = 1.0;
-    private static final double TRIGGER_OPEN = 0.5;
+    private static final double TRIGGER_CLOSED = 0.908;
+    private static final double TRIGGER_OPEN = 0.558;
 
     private static final double TICKS_PER_REV = 28.0;       // for the shooter motors
 

@@ -50,12 +50,12 @@ public class FeedStudy extends OpMode {
     enum Step { PICK_UP, UNJAM, COUNT_DOWN, SPIN_UP, OPEN, BACK, REST, PUSH, WATCH, CHECK, OUT, PAUSE, SIGNAL, DONE, STOPPED }
 
     // The ways to feed
-    private static final int HER_WAY = 0;       // both motors on for four seconds, whatever happens
+    static final int HER_WAY = 0;       // both motors on for four seconds, whatever happens
     private static final int TRANSFER_ONLY = 1; // the same without the intake, and then with it
     private static final int ONE_AT_A_TIME = 2; // both on until a ball is out, then stop. And again
     private static final int BACK_UP_FIRST = 3; // the same, but it backs up a little before every push
     private static final int THROW_LAST_TWO = 4;    // one at a time, and it only backs up for the last two
-    private static final int FAST = 5;          // both on until no more come out, then back up and push for the rest
+    static final int FAST = 5;          // both on until no more come out, then back up and push for the rest
     private static final int WINNER = 6;        // whatever got the most out of the one-at-a-time ways
     private static final String[] WAYS = {"full push", "transfer only", "one at a time", "back up first", "throw last two", "fast", "winner"};
 
@@ -83,6 +83,10 @@ public class FeedStudy extends OpMode {
     private static final double OUT_SECONDS = 1.5;
     /** Under this many volts with everything off, stop. A tired battery would change the results. */
     private static final double LOWEST_VOLTS = 11.8;
+
+    private final String name;
+    private final int[][] rounds;
+    private final String roundFile;         // it remembers which round is next in here, or null
 
     private Robot robot;
     private final DipFinder dips = new DipFinder();
@@ -142,9 +146,22 @@ public class FeedStudy extends OpMode {
     private String why = "";
     private BufferedWriter file;
 
+    public FeedStudy() {
+        this("Feed Study", ROUNDS, null);
+    }
+
+    /** Another program with the same steps and different rounds, like "Burst Study". */
+    FeedStudy(String name, int[][] rounds, String roundFile) {
+        this.name = name;
+        this.rounds = rounds;
+        this.roundFile = roundFile;
+    }
+
     @Override
     public void init() {
-        robot = new Robot(hardwareMap, "Feed Study");
+        robot = new Robot(hardwareMap, name);
+        double[] saved = roundFile == null ? null : SmallFile.load(roundFile, 2);
+        if (saved != null && saved[0] < rounds.length && Math.abs(System.currentTimeMillis() - saved[1]) < 3 * 3600e3) round = (int) saved[0];
         robot.balls.setOnBoard(0);
         telemetry.setMsTransmissionInterval(100);
     }
@@ -154,6 +171,8 @@ public class FeedStudy extends OpMode {
         telemetry.addLine("It does everything BY ITSELF after PLAY: picks up four, counts down, SHOOTS OVER THE INTAKE, and does it again.");
         telemetry.addLine("Safety glasses on. Point the intake away from people. Roll the balls in from far away, from the side.");
         telemetry.addLine("Nothing in the robot, nobody near it? Press PLAY.");
+        if (gamepad1.yWasPressed()) round = 0;
+        if (round > 0) telemetry.addLine("It goes on with round " + (round + 1) + ". Triangle (Y) = start over with round 1.");
         robot.initTask(gamepad1, telemetry);
     }
 
@@ -167,6 +186,7 @@ public class FeedStudy extends OpMode {
         } catch (IOException e) {
             file = null;        // it works without it
         }
+        write("# " + name);
         write("round,way,rpm,push,balls_out_before,back_s,back_intake_s,rest_s,rung,intake,pushed_at,first_dip_after,out_in_push,out_after_stop,"
                 + "dip_rpm,dip_s,push_s,wheel_before,volts_before,volts_low,intake_amps,transfer_amps");
         robot.balls.setOnBoard(0);
@@ -185,7 +205,8 @@ public class FeedStudy extends OpMode {
             goTo(Step.STOPPED);
         }
         robot.drivePowers(0, 0, 0);
-        boolean spinning = step == Step.SPIN_UP || step == Step.OPEN || isFeeding();
+        // (Also while it checks if it's empty. A late ball gets stuck in a wheel that's stopping.)
+        boolean spinning = step == Step.SPIN_UP || step == Step.OPEN || isFeeding() || step == Step.CHECK;
         robot.spin(spinning ? rpm() : 0);
         if (!robot.now.wheelReady) sinceNotReady.reset();
         if (spinning && robot.shooter.getWheel().isEncoderDead()) finish("The shooter's encoder isn't moving, so it can't feel the balls go out. Check its wire.");
@@ -290,7 +311,8 @@ public class FeedStudy extends OpMode {
             return;
         }
         loaded = robot.balls.getOnBoard();
-        say("Shooting in three seconds. Stand clear.");
+        // It says the speed too, so it's on every video.
+        say(String.format(Locale.US, "%.0f. Shooting in three seconds. Stand clear.", rpm()));
         goTo(Step.COUNT_DOWN);
     }
 
@@ -455,7 +477,7 @@ public class FeedStudy extends OpMode {
         jams = 0;
         cancelled = false;
         leftSomething = false;
-        way = ROUNDS[round][0];
+        way = rounds[round][0];
         if (way == WINNER) way = winner();
         robot.balls.setOnBoard(0);
         say(round == 0 ? "Ready for balls." : "Ready for four more balls.");
@@ -469,7 +491,7 @@ public class FeedStudy extends OpMode {
             // Most balls out without extra help wins. Then fewest that slipped out behind another one.
             score[way] = outAlone + 0.1 * Math.min(out, 4);
             roundsWithNothing = out == 0 ? roundsWithNothing + 1 : 0;
-            if (round == 0 && !sizes.isEmpty()) dips.setLine(Math.min(200, 0.35 * middle(sizes)));
+            if (!sizes.isEmpty()) dips.setLine(Math.min(200, 0.35 * middle(sizes)));
             String line = String.format(Locale.US, "Round %d, %s at %.0f RPM: %d of %d out, %d of them without backing up more. After that %s.",
                     round + 1, WAYS[way], rpm(), out, loaded, outAlone, leftSomething ? "a ball was still stuck in it" : "nothing was at the trigger any more");
             result = line + "\n" + before;
@@ -477,14 +499,16 @@ public class FeedStudy extends OpMode {
             RobotLog.ii("FeedStudy", line);
             write("# " + line);
             if (!(round == 0 && out == 0)) round++;        // nothing at all in the first round? Do that one again
+            if (roundFile != null) SmallFile.save(roundFile, round, System.currentTimeMillis());
             save();
         }
+        if (!finishing) say("Stay back. I am still running.");
         goTo(finishing ? Step.SIGNAL : Step.PAUSE);
     }
 
     private void afterPause() {
         if (roundsWithNothing >= 2) finish("Nothing came out two rounds in a row, so there's no point in going on.");
-        else if (round >= ROUNDS.length) finish("All " + ROUNDS.length + " rounds are done.");
+        else if (round >= rounds.length) finish("All " + rounds.length + " rounds are done.");
         else if (robot.now.batteryVolts < LOWEST_VOLTS) finish(String.format(Locale.US, "The battery is down to %.1f volts. Put in a full one to do more.", robot.now.batteryVolts));
         else startRound();
     }
@@ -504,7 +528,7 @@ public class FeedStudy extends OpMode {
         write("# " + reason + " " + describeBest());
         RobotLog.ii("FeedStudy", reason + " " + describeBest());
         save();
-        say("Feed study is done.");
+        say(name + " is done.");
         goTo(step == Step.PAUSE ? Step.SIGNAL : Step.OUT);      // the signal is at half power, so it has to be empty first
     }
 
@@ -534,7 +558,7 @@ public class FeedStudy extends OpMode {
     // ------------------------------------------------------------------ showing and saving
 
     private double rpm() {
-        return ROUNDS[Math.min(round, ROUNDS.length - 1)][1];
+        return rounds[Math.min(round, rounds.length - 1)][1];
     }
 
     private void goTo(Step next) {
@@ -598,7 +622,7 @@ public class FeedStudy extends OpMode {
                 break;
         }
         telemetry.addLine("Circle (B) = stop everything.");
-        telemetry.addData("Round", "%d of %d, %s, %.0f RPM. Out so far: %d", Math.min(round + 1, ROUNDS.length), ROUNDS.length, WAYS[way], rpm(), out);
+        telemetry.addData("Round", "%d of %d, %s, %.0f RPM. Out so far: %d", Math.min(round + 1, rounds.length), rounds.length, WAYS[way], rpm(), out);
         telemetry.addData("Wheel", "%.0f RPM. A dip is more than %.0f", robot.now.wheelRpm, dips.getLine());
         if (!result.isEmpty()) telemetry.addLine(result);
         robot.showWarnings(telemetry);

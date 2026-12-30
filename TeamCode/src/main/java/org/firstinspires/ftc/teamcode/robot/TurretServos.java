@@ -13,7 +13,7 @@ import org.firstinspires.ftc.teamcode.aim.TurretPower;
 import java.util.List;
 
 /**
- * The two spinning servos that turn our turret together, and the position wires that say where they are.
+ * The spinning servos that turn our turret, one or two of them, and the position wires that say where they are.
  *
  *   look()     reads both wires. TurretAngle turns the volts into degrees. One wire is enough, the other one is the backup.
  *   turnTo()   goes to an angle and stays there. TurretPower picks the power, and both servos always get the same one, so
@@ -63,8 +63,8 @@ public final class TurretServos {
     private int returnsSeen = Motor.getHubReturns();
 
     public TurretServos(HardwareMap hardwareMap, List<String> problems) {
-        servos[0] = find(hardwareMap, Settings.Names.TURRET_SPIN_1, Settings.Names.TURRET_SPIN_1_REVERSED, problems);
-        servos[1] = find(hardwareMap, Settings.Names.TURRET_SPIN_2, Settings.Names.TURRET_SPIN_2_REVERSED, problems);
+        servos[0] = find(hardwareMap, Settings.Turret.USE_SERVO_1 ? Settings.Names.TURRET_SPIN_1 : "", Settings.Names.TURRET_SPIN_1_REVERSED, problems);
+        servos[1] = find(hardwareMap, Settings.Turret.USE_SERVO_2 ? Settings.Names.TURRET_SPIN_2 : "", Settings.Names.TURRET_SPIN_2_REVERSED, problems);
         copySettings();
     }
 
@@ -75,9 +75,10 @@ public final class TurretServos {
         return servo;
     }
 
-    /** Both of them have to be there. One alone would have to drag the other one along. */
+    /** Every servo we use has to be there. With two gears on the turret, one servo alone would have to drag the other one along. */
     public boolean areMissing() {
-        return servos[0] == null || servos[1] == null;
+        boolean one = Settings.Turret.USE_SERVO_1, two = Settings.Turret.USE_SERVO_2;
+        return one && servos[0] == null || two && servos[1] == null || !one && !two;
     }
 
     /** The numbers live in Settings, so there's only one place to change them. */

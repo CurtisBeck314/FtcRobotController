@@ -10,7 +10,7 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Points the shooter. Ours turns on two spinning servos with position wires (see TurretServos). It also works with a motor, with a
+ * Points the shooter. Ours turns on one or two spinning servos with position wires (see TurretServos). It also works with a motor, with a
  * normal servo, or with no turret at all. Then the whole robot turns instead, and getOutOfReach() is how far.
  *
  * Our servos don't get used until "Turret Servo Check" has set them up. Until then it's "no turret at all", and the turret has to
@@ -30,8 +30,8 @@ import java.util.Locale;
 public final class Turret {
     private final Motor motor;              // null if it isn't a motor
     private final Servo servo;              // null if it isn't a servo
-    private final TurretServos spinners;    // our two spinning servos. null until they've been checked
-    private final TurretServos holdStill;   // the same two, if all they have to do is stand still (HOLD_TURRET_STILL). Or null
+    private final TurretServos spinners;    // our spinning servos. null until they've been checked
+    private final TurretServos holdStill;   // the same ones, if all they have to do is stand still (HOLD_TURRET_STILL). Or null
     private double frontTicks;              // what the encoder reads when the turret faces the front
     private double angle;
     private double rate;
@@ -286,7 +286,7 @@ public final class Turret {
         return !canTurn() || Math.abs(target - angle) < Math.toRadians(Settings.Turret.READY_DEGREES);
     }
 
-    /** True for our two servos. */
+    /** True for our spinning servos. */
     public boolean hasWires() {
         return spinners != null;
     }

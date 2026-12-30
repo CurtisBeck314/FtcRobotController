@@ -25,8 +25,8 @@ public class SimpleAuto extends OpMode {
     private static final double LEAVE_POWER = 0.35;
 
     // The servo called "Trigger" is a gate between the transfer and the shooter. No ball gets through while it's closed.
-    private static final double TRIGGER_CLOSED = 1.0;
-    private static final double TRIGGER_OPEN = 0.5;
+    private static final double TRIGGER_CLOSED = 0.908;
+    private static final double TRIGGER_OPEN = 0.558;
 
     // When each thing happens, in seconds after the start.
     private static final double OPEN_TRIGGER = 2.5;     // the shooter needs time to spin up

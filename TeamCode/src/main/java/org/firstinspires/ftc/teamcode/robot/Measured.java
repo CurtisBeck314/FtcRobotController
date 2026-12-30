@@ -150,6 +150,16 @@ public final class Measured {
         }
     }
 
+    /** What Settings.java says for this one, whatever got measured or changed since. */
+    public static synchronized double inCode(String name) {
+        try {
+            rememberCode();
+            return codeSays(name);
+        } catch (Exception e) {
+            return Double.NaN;
+        }
+    }
+
     /** Back to what Settings.java says, for all of them. */
     public static synchronized void forgetAll() {
         load();

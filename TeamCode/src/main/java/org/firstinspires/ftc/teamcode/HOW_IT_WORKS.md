@@ -74,6 +74,7 @@ The trigger is a servo gate in front of the shooter wheel. No button moves it. `
 - **Picking up:** closed. The transfer runs until the first ball is up against it. Then the transfer turns off and brakes, and the intake pushes the other balls in behind it. (Left on, the stuck motor pulled 11 amps. At 0.3 power it made the Expansion Hub stop answering and the whole robot froze, so `HOLD_POWER` is only ever 0 or 1.)
 - **Shooting:** it opens as soon as you ask to shoot, and stays open until the shooting stops. While the intake is pulling balls in, it waits until the shot is ready, because otherwise they'd run right into the wheel.
 - **Feeding waits for it.** A servo can't say where it is, so the transfer waits `Settings.Trigger.SECONDS` after telling it to open. If balls bump into it, raise that number.
+- **A ball that stays behind.** The rollers have gaps where nothing touches a ball, and the last balls have nothing behind them to push them across. So when nothing comes out for `Settings.Transfer.BACK_UP_AFTER` seconds, `BackUp` runs the transfer backward for a moment and then pushes again, at most `BACK_UP_TRIES` times. Set that to 0 to turn it off. The times are guesses until Feed Study has run.
 - **If the robot can't find the servo,** there's a warning, and the transfer stays off while picking up. Everything else still works.
 
 ## How it knows things without extra sensors

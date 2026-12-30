@@ -21,7 +21,7 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Finds out if the two turret servos work: how much power moves the turret, which way each one goes, if they spin or go to one
+ * Finds out if the turret servos work, one alone or both together: how much power moves the turret, which way each one goes, if they spin or go to one
  * spot, how fast they turn, and if they fight each other. It uses the servos' position wires (see PositionWire).
  *
  * Robot sitting still. The turret facing the FRONT and not tied down. Fingers out of the gears.
@@ -31,7 +31,7 @@ import java.util.Locale;
  *                      to the front. Now the program knows which wire it is, and which way is left.
  *   PLAY, then hold A  the power creeps up until the turret moves a little. Then it stands still, and does the same the other way.
  *                      After about 4 seconds it stops by itself and says if the servo SPINS or GOES TO ONE SPOT.
- *   D-pad right        do the same with the second servo, then with BOTH.
+ *   D-pad right        do the same with the second servo, then with BOTH. Is there only one gear on the turret? Then stay with that servo.
  *   X, then hold A     SWEEP: left and right at four speeds. Let go of A and it stops.
  *   X, then hold A     SET UP: one slow turn, and then the turret aims at a few angles, the way TeleOp does (see TurretSetUp). If that
  *                      goes well it saves everything, and from then on TeleOp and Auto aim with the turret.
@@ -116,7 +116,7 @@ public class TurretServoCheck extends OpMode {
     private double movingFrom;
     private double timedAt = Double.NaN;                        // when the sweep passed the first of its two marks
     private double timedFrom;
-    private boolean sweptBoth;                                  // the speeds are from both servos together
+    private int swept = -1;                                     // the speeds are from this one, or from BOTH
     // How late are the servos? The turret turns around a moment after we tell it to
     private double toldAt = Double.NaN;                         // when we told it to turn around
     private double farthestWay, farthestAt;
@@ -185,7 +185,7 @@ public class TurretServoCheck extends OpMode {
         holdStill(gamepad1.y && going == 0);
 
         for (int i = 0; i < 2 && !(going != 0 && what == SET_UP); i++) {
-            boolean mine = picked == i || picked == BOTH;
+            boolean mine = uses(i);
             if (mine && going != 0) run(i, middle[i] + power * going * (picked == BOTH ? wayForBoth(i) : 1));
             else if (mine && holding) run(i, middle[i]);
             else goLimp(i);
@@ -251,7 +251,7 @@ public class TurretServoCheck extends OpMode {
         result = "";
         if (what != SWEEP) return;
         for (int i = 0; i < speeds.length; i++) speeds[i] = 0;
-        sweptBoth = false;
+        swept = -1;
         toldAt = Double.NaN;
         lateSum = lateCount = 0;
     }
@@ -265,9 +265,11 @@ public class TurretServoCheck extends OpMode {
             if (!kind[picked].equals("SPINS")) return "SWEEP is only for a servo that SPINS. First TEST IT (press X (square)).";
         }
         if (what == SET_UP) {
-            if (picked != BOTH || !sweptBoth) return "First SWEEP with BOTH (D-pad right).";
-            if (!kind[0].equals("SPINS") || !kind[1].equals("SPINS") || !kind[BOTH].equals("SPINS")) return "Not until both servos SPIN.";
-            if (leftOnA[0] == 0 || leftOnA[1] == 0) return "First TEST IT with each servo alone.";
+            if (swept != picked) return "First SWEEP with " + names[picked] + ".";
+            for (int i = 0; i < 2; i++) {
+                if (uses(i) && (!kind[i].equals("SPINS") || leftOnA[i] == 0)) return names[i] + " has to SPIN first. TEST IT alone.";
+            }
+            if (picked != BOTH && twoGearsMove()) return "Two position wires move, so both gears are on the turret. Take the other gear off, or pick BOTH.";
         }
         return "";
     }
@@ -371,7 +373,7 @@ public class TurretServoCheck extends OpMode {
         }
         boolean goHome = row >= SWEEP_POWERS.length;        // the last step: slowly back to the front
         if (goHome && turretDegrees() > -4) {
-            sweptBoth = picked == BOTH;
+            swept = picked;
             stopPushing("SWEEP is done.");
             return;
         }
@@ -399,8 +401,8 @@ public class TurretServoCheck extends OpMode {
         double[] front = new double[8];
         for (int w = 0; w < 4 * Math.min(2, hubs.size()); w++) front[socket(w)] = wires[w].getFirstVolts();
         double late = lateCount == 0 ? 0.06 : 1.2 * lateSum / lateCount;
-        setUp = new TurretSetUp(hardwareMap, socket(wire), second < 0 ? -1 : socket(second), front, leftIsUp > 0, second >= 0 && farthest[second] > 0,
-                new boolean[]{leftOnA[0] < 0, leftOnA[1] < 0}, sweepPower, speeds, startPower[BOTH], late);
+        setUp = new TurretSetUp(hardwareMap, new boolean[]{uses(0), uses(1)}, socket(wire), second < 0 || picked != BOTH ? -1 : socket(second), front, leftIsUp > 0, second >= 0 && farthest[second] > 0,
+                new boolean[]{leftOnA[0] < 0, leftOnA[1] < 0}, sweepPower, speeds, startPower[picked], late);
         result = "";
     }
 
@@ -414,11 +416,22 @@ public class TurretServoCheck extends OpMode {
             return;
         }
         if (Double.isNaN(push)) {               // the real aiming code turns the servos now
-            power = sent[0] = sent[1] = setUp.getPower();
+            power = setUp.getPower();
+            for (int i = 0; i < 2; i++) sent[i] = uses(i) ? power : 0;
             return;
         }
         power = Math.abs(push);
-        for (int i = 0; i < 2; i++) run(i, push * leftOnA[i]);
+        for (int i = 0; i < 2; i++) if (uses(i)) run(i, push * leftOnA[i]);
+    }
+
+    /** This servo is the one we picked, or one of BOTH. */
+    private boolean uses(int which) {
+        return picked == which || picked == BOTH;
+    }
+
+    /** With one gear off, its wire stands still. An empty socket can copy the volts of the one next to it, so that doesn't count. */
+    private boolean twoGearsMove() {
+        return second >= 0 && Math.abs(wires[second].getFirstVolts() - wires[wire].getFirstVolts()) > 0.2;
     }
 
     /** The way Settings counts the sockets: 0 to 3 on the Control Hub, 4 to 7 on the Expansion Hub. */
@@ -429,7 +442,7 @@ public class TurretServoCheck extends OpMode {
     private void stopPushing(String why) {
         if (what == SET_UP && setUp != null) {
             setUp.stop();
-            for (CRServo servo : servos) servo.setDirection(DcMotorSimple.Direction.FORWARD);       // the way this check has it
+            for (CRServo servo : servos) if (servo != null) servo.setDirection(DcMotorSimple.Direction.FORWARD);       // the way this check has it
         }
         going = 0;
         power = 0;
@@ -640,12 +653,14 @@ public class TurretServoCheck extends OpMode {
             return moves ? "hold Y (triangle). If it runs back to one spot, it isn't set up for spinning. Then D-pad right." : "hold A (cross) again, until it moves. At 0.50 and still nothing? D-pad right.";
         }
         if (!tried[picked]) return "hold A (cross) for about 5 seconds, until it stops by itself.";
-        if (picked == 0) return "D-pad right, then hold A (cross).";
-        if (goesToOneSpot(0) || goesToOneSpot(1)) return "a servo here isn't set up for spinning. Send Claude a photo of this screen, then press STOP.";
-        if (picked == 1) return "D-pad right for BOTH, then hold A (cross).";
-        if (!kind[BOTH].equals("SPINS")) return "send Claude a photo of this screen, then press STOP.";
         if (setUp != null && setUp.isDone()) return "done. The turret should face the exact FRONT now. If it does, press STOP. TeleOp and Auto aim with the turret from now on.";
-        if (sweptBoth) return what == SET_UP ? "hold A (cross) for about 15 seconds. Hands away: it goes 65 degrees to the right and 118 to the left." : "send Claude a photo of this screen. Then press X (square) until it says SET UP.";
+        if (picked == BOTH ? goesToOneSpot(0) || goesToOneSpot(1) : goesToOneSpot(picked)) return "this servo isn't set up for spinning, so we can't use it. Try the other one (D-pad left/right).";
+        if (picked != BOTH && kind[picked].equals("SPINS") && what == FIND) {
+            return "ONE gear on the turret? Press X (square) until it says SWEEP. TWO gears? D-pad right, then hold A (cross).";
+        }
+        if (picked != BOTH && !kind[picked].equals("SPINS")) return "is its gear on? Then try the other servo (D-pad left/right).";
+        if (picked == BOTH && !kind[BOTH].equals("SPINS")) return "send Claude a photo of this screen, then press STOP.";
+        if (swept == picked) return what == SET_UP ? "hold A (cross) for about 15 seconds. Hands away: it goes 65 degrees to the right and 118 to the left." : "send Claude a photo of this screen. Then press X (square) until it says SET UP.";
         return what == SWEEP ? "hold A (cross) until it says SWEEP is done. Hands away from the turret." : "press X (square) until it says SWEEP.";
     }
 

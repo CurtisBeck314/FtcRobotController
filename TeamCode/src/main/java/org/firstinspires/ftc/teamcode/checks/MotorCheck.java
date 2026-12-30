@@ -16,6 +16,7 @@ import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.robotcore.external.navigation.CurrentUnit;
 import org.firstinspires.ftc.teamcode.Settings;
+import org.firstinspires.ftc.teamcode.robot.Measured;
 import org.firstinspires.ftc.teamcode.robot.Robot;
 
 import java.util.ArrayList;
@@ -58,7 +59,7 @@ import java.util.Locale;
  * half a second, until you let go.
  *
  * SERVOS
- *   "Trigger"            A opens it (0.5), B closes it (1.0).
+ *   "Trigger"            A opens it, B closes it. ("Trigger Setup" changes how far.)
  *   any other servo      A goes to 0.55, B goes to 0.45. The first press can be a bigger jump, because we don't
  *                        know where the servo was. FINGERS OUT.
  *   a spinning servo     A short, gentle nudge each time you press. A is forward, B is backward. If two of them
@@ -99,8 +100,6 @@ public class MotorCheck extends OpMode {
     private boolean nudged;
 
     private static final String TRIGGER_NAME = "Trigger";
-    private static final double TRIGGER_OPEN = 0.5;
-    private static final double TRIGGER_CLOSED = 1.0;
     /** Where any other servo goes. It's a small step, because we don't know what's attached to it. */
     private static final double SERVO_ON_A = 0.55;
     private static final double SERVO_ON_B = 0.45;
@@ -118,6 +117,7 @@ public class MotorCheck extends OpMode {
 
     @Override
     public void init() {
+        Measured.load();        // the trigger's two places
         for (LynxModule hub : hardwareMap.getAll(LynxModule.class)) hub.setBulkCachingMode(LynxModule.BulkCachingMode.AUTO);
 
         motors.addAll(inOrder(hardwareMap.getAll(DcMotorEx.class)));
@@ -271,7 +271,7 @@ public class MotorCheck extends OpMode {
         boolean trigger = nameOf(servo).equalsIgnoreCase(TRIGGER_NAME);
         if (run) {
             double position = forward ? SERVO_ON_A : SERVO_ON_B;
-            if (trigger) position = forward ? TRIGGER_OPEN : TRIGGER_CLOSED;
+            if (trigger) position = forward ? Settings.Trigger.OPEN : Settings.Trigger.CLOSED;
             servo.setPosition(position);
             String gate = !trigger ? "" : (forward ? " (open)" : " (closed)");
             results.set(picked, String.format(Locale.US, "went to %.2f", position) + gate);

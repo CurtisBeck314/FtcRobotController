@@ -80,6 +80,11 @@ public final class Settings {
         public static boolean INTAKE_REVERSED = false;
         public static String TRANSFER = "Transfer";
         public static boolean TRANSFER_REVERSED = false;
+        /**
+         * The motor whose encoder socket has the Transfer's encoder wire in it. That's the left front drive motor's socket (Control Hub,
+         * encoder 0), because that motor doesn't use its own. Only "One Ball" uses this, and it also works without it. "" means none.
+         */
+        public static String TRANSFER_ENCODER = "lfm";
         /** The servo gate between the transfer and the shooter wheel. Blank if there isn't one. */
         public static String TRIGGER = "Trigger";
 
@@ -100,8 +105,8 @@ public final class Settings {
         public static boolean TURRET_MOTOR_REVERSED = false;
         public static String TURRET_SERVO = "";
         /**
-         * The two spinning servos that turn our turret together. The programs only use them after "Turret Servo Check" has set them
-         * up (see SERVOS_CHECKED under Turret). It also finds out if one is REVERSED: more power has to turn the turret left.
+         * The spinning servos on our turret, one or both of them (see USE_SERVO_1 under Turret). The programs only use them after
+         * "Turret Servo Check" has set them up. It also finds out if one is REVERSED: more power has to turn the turret left.
          */
         public static String TURRET_SPIN_1 = "Turret1";
         public static boolean TURRET_SPIN_1_REVERSED = false;
@@ -201,6 +206,16 @@ public final class Settings {
         /** Power while shooting. */
         public static double FEED_POWER = 1.0;
         /**
+         * The rollers have gaps where nothing touches a ball, and the last balls can stop there. So if we should still have one and
+         * nothing comes out for BACK_UP_AFTER seconds, the transfer runs backward for BACK_UP_SECONDS and then pushes again. At most
+         * BACK_UP_TRIES times, and 0 turns it off. GUESS. "Feed Study" finds out what works.
+         */
+        public static double BACK_UP_AFTER = 0.8;
+        public static double BACK_UP_SECONDS = 0.2;
+        public static int BACK_UP_TRIES = 2;
+        /** The intake is much faster, so it only runs backward this long, or not at all. */
+        public static double BACK_UP_INTAKE_SECONDS = 0;
+        /**
          * Makes the balls go into the wheel at the same speed on a full battery and a tired one. 0 turns it off, and then FEED_POWER
          * is used. For example 10.5: it gives the motor 10.5 volts, so 81% power at 13 volts and 91% at 11.5. It has to be less than
          * the battery ever drops to while shooting, or it can't make up for it.
@@ -228,16 +243,25 @@ public final class Settings {
         public static double EMPTY_SECONDS = 0.9;
         /** The same, when the shooter's encoder is dead and we can't notice shots at all. Long enough for four balls. */
         public static double EMPTY_SECONDS_BLIND = 2.5;
-        /** While shooting, the intake waits this long before it helps. With four on board it waits for the first shot instead,
-         * so we never hold five (rule G407). */
+        /**
+         * True: once the first ball goes, the intake and the transfer both push at full power until all of them are out. On the real
+         * robot (Dec 29) that shot all four in one burst. The balls push each other across the gaps between the rollers.
+         * False: the intake waits a moment before it helps, and in some modes the transfer stops after every ball until the wheel is
+         * back at full speed. Balls got stuck in the gaps that way.
+         * (The intake turns while there are still four on board, so don't shoot with a ball right in front of it. Rule G407.)
+         */
+        public static boolean FULL_PUSH = false;
+        /** With FULL_PUSH off, the intake waits this long before it helps. With four on board it waits for the first shot, or three
+         * times as long. */
         public static double INTAKE_WAIT_SECONDS = 0.35;
     }
 
     /** The servo gate between the transfer and the wheel. No ball gets to the wheel while it's closed. */
     public static class Trigger {
-        /** Servo positions, 0 to 1. */
-        public static double OPEN = 0.5;
-        public static double CLOSED = 1.0;
+        /** Servo positions, 0 to 1. Set with "Trigger Setup" on Dec 29, because it got caught at the old ends (0.5 and 1.0). "Trigger
+         * Setup" saves new ones on the robot. Numbers typed in here win over saved ones that are older. */
+        public static double OPEN = 0.558;
+        public static double CLOSED = 0.908;
         /** How long it takes to open or close. A servo can't tell us when it's there, so we wait this long. GUESS. Raise it if
          * balls bump into it, lower it to shoot sooner. */
         public static double SECONDS = 0.3;
@@ -306,8 +330,14 @@ public final class Settings {
          */
         public static boolean SERVOS_CHECKED = false;
         /**
+         * Which of the two servos turn the turret. The one that's false never gets told anything, so take its gear off, or the other
+         * one has to drag it along. "Turret Servo Check" sets these: it's the servo you do SET UP with.
+         */
+        public static boolean USE_SERVO_1 = true;
+        public static boolean USE_SERVO_2 = true;
+        /**
          * The ANALOG sockets where the servos' position wires are: 0 to 3 on the Control Hub, 4 to 7 for 0 to 3 on the Expansion Hub.
-         * It uses both wires, and carries on with one if the other one comes loose. -1 if there's no backup wire.
+         * It uses both wires, and carries on with one if the other one comes loose. -1 if there's no backup wire, like with one servo.
          */
         public static double WIRE_SOCKET = 0;
         public static double BACKUP_SOCKET = 1;

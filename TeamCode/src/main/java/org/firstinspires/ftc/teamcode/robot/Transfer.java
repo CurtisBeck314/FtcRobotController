@@ -1,5 +1,6 @@
 package org.firstinspires.ftc.teamcode.robot;
 
+import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
@@ -30,8 +31,23 @@ public final class Transfer {
     private double batteryVolts = 12;
     private double testPower;               // 0 means use the settings
 
+    // The encoder. Its wire is in another motor's socket (see Settings.Names.TRANSFER_ENCODER), and we only ever read that one.
+    private final DcMotorEx otherSocket;
+    private final ElapsedTime sinceLook = new ElapsedTime();
+    private double ticks = Double.NaN;
+    private double speed;
+    private double fastest;
+    private boolean encoderWorks;
+
+    // Only for reloading, see startReload()
+    private boolean reloading;
+    private final ElapsedTime sinceStart = new ElapsedTime();
+    private int hardLoops;
+
     public Transfer(HardwareMap hardwareMap, List<String> problems) {
         motor = new Motor(hardwareMap, Settings.Names.TRANSFER, Settings.Names.TRANSFER_REVERSED, false, problems);
+        String socket = Settings.Names.TRANSFER_ENCODER;
+        otherSocket = socket.isEmpty() ? null : hardwareMap.tryGet(DcMotorEx.class, socket);
     }
 
     /**
@@ -41,16 +57,64 @@ public final class Transfer {
      *                motor turns off would look like a ball.
      */
     public void update(boolean mayStop) {
+        readEncoder();
         if (state == State.FEED || state == State.OUT || !mayStop) ballAtTrigger = false;
         boolean running = state == State.PICKUP && !ballAtTrigger && mayStop;
         // Reading the amps takes 2 ms, so only when we need them, and not every loop.
-        if (running && sinceAmps.seconds() > 0.04) {
+        if (!running) sinceStart.reset();
+        if (running && (reloading || sinceAmps.seconds() > 0.04)) {
             sinceAmps.reset();
             amps = motor.getAmps();
+            if (reloading && isPushingHard()) ballAtTrigger = true;
         }
         if (!running) amps = 0;
         if (amps < Settings.Transfer.STUCK_AMPS) stuckTime.reset();
         if (stuckTime.seconds() > 0.1) ballAtTrigger = true;
+    }
+
+    /**
+     * Only for "One Ball". While it reloads, it stops at the very first sign of a ball, not after 0.1 seconds of being stuck. On the
+     * real robot (Dec 29) the intake and the transfer together pushed a ball right through the closed trigger, 0.05 seconds after
+     * it got there.
+     */
+    public void startReload() {
+        reloading = true;
+        ballAtTrigger = false;
+        hardLoops = 0;
+        sinceStart.reset();
+    }
+
+    public void stopReload() {
+        reloading = false;
+    }
+
+    /** On the real robot it was under 3.1 amps once it was turning, 5 while it squeezed a ball, and over 9 when it was stuck. */
+    private boolean isPushingHard() {
+        if (sinceStart.seconds() < 0.1) return false;       // every motor pulls a lot while it starts
+        hardLoops = amps > 4.5 ? hardLoops + 1 : 0;
+        boolean stopped = encoderWorks && Math.abs(speed) < 0.25 * fastest;
+        return amps > Settings.Transfer.STUCK_AMPS || hardLoops >= 2 || stopped;
+    }
+
+    private void readEncoder() {
+        double now = motor.getTicks() + (otherSocket == null ? 0 : otherSocket.getCurrentPosition());
+        double seconds = sinceLook.seconds();
+        sinceLook.reset();
+        if (!Double.isNaN(ticks) && seconds > 0.004) speed = (now - ticks) / seconds;
+        ticks = now;
+        if (state == State.OFF || Math.abs(speed) < 200) return;
+        encoderWorks = true;
+        fastest += Math.max(0, Math.abs(speed) - fastest) * 0.3;
+    }
+
+    /** False until it has seen the encoder count while the transfer was on. */
+    public boolean hasEncoder() {
+        return encoderWorks;
+    }
+
+    /** Where the encoder is. It can count up or down when a ball goes up, because the wire is in another motor's socket. */
+    public double getTicks() {
+        return Double.isNaN(ticks) ? 0 : ticks;
     }
 
     /** All the balls are out, so there's nothing at the trigger. */
@@ -116,6 +180,6 @@ public final class Transfer {
     }
 
     public double getSpeed() {
-        return motor.getTicksPerSecond();
+        return speed;
     }
 }

@@ -78,7 +78,8 @@ public final class FakeMotor implements DcMotorEx, World.Thing {
     public boolean drivesLoad = true;
     public FakeMotor partner = null;
 
-    double rawTicks() { if (!Double.isNaN(stuckAt)) return stuckAt; return encoderPlugged ? (encoderBackward ? -1 : 1) * mounted * load.angle() / (2 * Math.PI) * spec.ticksPerRev - zeroTicks : 0; }
+    /** The encoder wire of this other motor is in our socket. */ public FakeMotor wireFrom = null;
+    double rawTicks() { if (!Double.isNaN(stuckAt)) return stuckAt; if (wireFrom != null) return wireFrom.load.angle() / (2 * Math.PI) * wireFrom.spec.ticksPerRev; return encoderPlugged ? (encoderBackward ? -1 : 1) * mounted * load.angle() / (2 * Math.PI) * spec.ticksPerRev - zeroTicks : 0; }
 
     @Override public void step(double dt) {
         double volts = hub.world.battery.volts;

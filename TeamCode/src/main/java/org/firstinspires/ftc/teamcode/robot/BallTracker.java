@@ -31,8 +31,9 @@ public final class BallTracker {
      * @param cameIn       how many balls came in. Below 0 when CountCheck found out that we had fewer than we thought.
      * @param canFeelShots false if the shooter's encoder is dead. Then we can't tell when the last ball left, so wait
      *                     long enough for all four before calling it empty.
+     * @param backingUp    the transfer is backing up to try the last balls again. So it isn't empty yet.
      */
-    public void update(int cameIn, boolean ballWentOut, boolean feeding, boolean canFeelShots) {
+    public void update(int cameIn, boolean ballWentOut, boolean feeding, boolean canFeelShots, boolean backingUp) {
         takenIn += cameIn;
         onBoard = Math.max(0, onBoard + cameIn);
         if (cameIn > 0) {
@@ -58,6 +59,7 @@ public final class BallTracker {
             feltOne = false;
             surprises = 0;
         }
+        if (backingUp) sinceProgress.reset();
         double patience = Settings.Transfer.EMPTY_SECONDS;
         // We should have some, and haven't felt a single one leave. Maybe we just can't feel them, so give it longer.
         if (onBoard > 0 && !feltOne) patience *= 2;

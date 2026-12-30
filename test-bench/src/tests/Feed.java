@@ -12,8 +12,8 @@ public final class Feed {
     static String step() { return get("step").toString(); }
     public static void main(String[] a) throws Exception {
         long seed = a.length > 0 ? Long.parseLong(a[0]) : 1; Measured.file = TempFolder.measured(); shooterTuned(); PretendRobot.realNumbers(); Settings.Counting.RPM_PER_BALL = 100; MatchMemory.forget(); PretendRobot.layout = 1;
-        p = new PretendRobot(seed); p.gaps = true; if (a.length > 1) p.gapSlow = Double.parseDouble(a[1]); if (a.length > 2) p.ballJoules = Double.parseDouble(a[2]); if (a.length > 3) p.transferGrip = Double.parseDouble(a[3]); int jam = a.length > 4 ? Integer.parseInt(a[4]) : -1;
-        m = new Match(p); Settings.Switches.SAVE_LOG_FILES = false; p.place(-12.75, -45, 90); m.init(new FeedStudy(), 0.5, null); m.start();
+        p = new PretendRobot(seed); p.gaps = true; if (a.length > 1) p.gapSlow = Double.parseDouble(a[1]); if (a.length > 2) p.ballJoules = Double.parseDouble(a[2]); if (a.length > 3) p.transferGrip = Double.parseDouble(a[3]); int jam = a.length > 4 ? Integer.parseInt(a[4]) : -1; p.transferTimes = Double.parseDouble(System.getProperty("transfer", "1"));
+        m = new Match(p); Settings.Switches.SAVE_LOG_FILES = false; p.place(-12.75, -45, 90); m.init(Boolean.getBoolean("burst") ? new org.firstinspires.ftc.teamcode.checks.BurstStudy() : new FeedStudy(), 0.5, null); m.start();
         String last = ""; double nextBall = 1; int seen = 0, outSeen = 0, outBefore = 0, round = 0; double worst = 0;
         while (m.time() < 900 && !step().equals("DONE")) {
             m.run(0.02, null); String now = step();

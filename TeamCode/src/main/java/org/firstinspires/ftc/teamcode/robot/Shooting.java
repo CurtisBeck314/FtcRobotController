@@ -18,7 +18,8 @@ public final class Shooting {
     public enum State { OFF, GET_READY, FEED, TIP_PAUSE, DONE }
 
     /**
-     * FAST: once ready, push all the balls in without stopping.
+     * FAST: once ready, push all the balls in without stopping. (With Settings.Transfer.FULL_PUSH they all do that, as long as
+     *       the aim stays good. The balls need each other to get across the gaps between the rollers.)
      * SURE: only shoot when the aim says it's a good shot, and check again before every ball.
      * ALWAYS: shoot from anywhere. If it's close but can't get perfect in a second and a half, shoot anyway. After
      *         that it only waits a moment between balls, because waiting longer didn't help the first time.
@@ -71,9 +72,11 @@ public final class Shooting {
 
             case FEED:
                 note = "Shooting";
-                if (tipped) goTo(State.TIP_PAUSE);
+                boolean fullPush = Settings.Transfer.FULL_PUSH;     // then never stop in the middle of a burst for the wheel's speed
+                if (tipped && !fullPush) goTo(State.TIP_PAUSE);
                 else if (empty) goTo(State.DONE);
                 else if (!allowed) goTo(State.GET_READY);
+                else if (fullPush) break;
                 else if (style != Style.FAST && shot && !ready) goTo(State.GET_READY);
                 else if (style == Style.SURE && !ready) goTo(State.GET_READY);
                 break;

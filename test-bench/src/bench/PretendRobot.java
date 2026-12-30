@@ -43,14 +43,22 @@ public final class PretendRobot implements World.Thing {
 
     // ---- gaps between the rollers, like on the real robot: a ball in a gap only moves if another one pushes it, or by its own speed
     /** Where every ball is, in inches from the front: [place, speed]. Intake 0 to 8, a gap, transfer 9 to 15, a gap with the trigger at 16, and the wheel at 17. */ public boolean gaps = false; public final List<double[]> chain = new ArrayList<>();
-    /** How fast a ball slows down in a gap, and how fast the transfer gets it going, in inches per second per second. */ public double gapSlow = 15, transferGrip = 15; public static final double WIDE = 2.8;
+    /** How fast a ball slows down in a gap, and how fast the transfer gets it going, in inches per second per second. */ public double gapSlow = 15, transferGrip = 15; /** The transfer motor's label says a ball goes 10 in/s, but there may be another gearbox. 2 is twice as fast. */ public double transferTimes = 1; /** Where the transfer starts to touch a ball. On the real robot it only moved the first one (Dec 29). */ public double transferFrom = 9; public static final double WIDE = 2.8;
     /** The next ball gets stuck next to another one, and only backing up helps. */ public int jamAt = -1; public boolean jammed = false; public int fellOut = 0;
+    /** Like log 0006: with the intake pushing from behind too, a ball goes right through the closed trigger. So does one that was in the trigger's way when it closed. And a last ball rolls back while the transfer is off. */ public boolean weakTrigger = false; public double holdsFor = 0.05; public int forced = 0; private double squeezed = 0; private boolean pinched = false, wasOpen = false;
+    private void weak(double dt) {
+        boolean open = isGateOpen(); double front = chain.isEmpty() ? 0 : chain.get(0)[0];
+        if (wasOpen && !open && front > 15.0) pinched = true; if (open || chain.isEmpty()) { pinched = false; squeezed = 0; } wasOpen = open;
+        boolean pushed = front > 14.4 && transfer.real() > 0.5 && (pinched || (intake.real() > 0.5 && chain.size() > 1 && front - chain.get(1)[0] < WIDE + 0.3));
+        squeezed = pushed ? squeezed + dt : Math.max(0, squeezed - dt); if (!open && squeezed > (pinched ? 0.1 : holdsFor)) { squeezed = 0; pinched = false; forced++; chain.remove(0); fire(); }
+        if (chain.size() == 1 && transfer.real() == 0 && chain.get(0)[0] >= transferFrom && chain.get(0)[0] < 15) chain.get(0)[0] -= dt;
+    }
     private void moveChain(double dt) {
         while (chain.size() > onBoard) chain.remove(chain.size() - 1);
         while (chain.size() < onBoard) chain.add(new double[]{chain.isEmpty() ? 14.6 : Math.min(0.5, chain.get(chain.size() - 1)[0] - WIDE), 0});
         boolean open = isGateOpen();
         for (double[] b : chain) {
-            boolean in = b[0] < 8, up = b[0] >= 9 && b[0] < 15; double goal = in ? intakeSpin.w / 2 : transferSpin.w / 12, grip = (in ? 800 : transferGrip * 4) * dt;
+            boolean in = b[0] < 8, up = b[0] >= transferFrom && b[0] < 15; double goal = in ? intakeSpin.w / 2 : transferSpin.w / 12 * transferTimes, grip = (in ? 800 : transferGrip * 4) * dt;
             if (in || up) b[1] += Math.max(-grip, Math.min(up && goal > b[1] ? transferGrip * dt : grip, goal - b[1]));
             else if (Math.abs(b[1]) > gapSlow * dt + 0.01) b[1] -= Math.signum(b[1]) * gapSlow * dt; else b[1] = -3;
             b[0] += b[1] * dt;
@@ -156,7 +164,7 @@ public final class PretendRobot implements World.Thing {
 
         // a ball that's up at the closed trigger stops the transfer (the real robot, Dec 29)
         if (onBoard == 0) atTrigger = Double.NaN; else if (Double.isNaN(atTrigger)) atTrigger = t + 0.3;
-        if (gaps) { moveChain(dt); atTrigger = !chain.isEmpty() && chain.get(0)[0] > 14.5 ? t - 1 : t + 1; }
+        if (gaps) { moveChain(dt); if (weakTrigger) weak(dt); atTrigger = !chain.isEmpty() && chain.get(0)[0] > 14.5 ? t - 1 : t + 1; }
         if (transferStalls && t > atTrigger && !isGateOpen() && transferSpin.w > 0) {
             transferSpin.w = 0;
             // The real robot, Dec 29: stuck at part power, the hub stops answering for 0.25 to 1.2 s at a time. At full power or off it doesn't.
@@ -177,7 +185,7 @@ public final class PretendRobot implements World.Thing {
             for (FakeMotor m : all) if (m.real() != 0) broke(m.name + " was powered when nothing may move");
             for (FakeSpinningServo q : spinners) if (q.isTurning()) broke(q.name + " was turning when nothing may move");
             // Closing it when INIT is pressed is fine, because our other program does that too. Once, and only that.
-            if (trigger.goal < 1) broke("the trigger was told to open when nothing may move");
+            if (trigger.goal < Math.min(1, org.firstinspires.ftc.teamcode.Settings.Trigger.CLOSED)) broke("the trigger was told to open when nothing may move");
             if (trigger.commandsSent > 1) broke("the trigger was told to move more than once when nothing may move");
         }
     }
@@ -186,8 +194,9 @@ public final class PretendRobot implements World.Thing {
     /** The SDK does this between two programs. The servos lose their power, and stay where they are. */
     public void betweenPrograms() { trigger.goLimp(); trigger.commandsSent = 0; for (FakeSpinningServo q : spinners) q.goLimp(); }
 
+    /** A ball that rolls into the wheel while it stands still turns it. */ public boolean pushesWheel = false;
     private void fire() {
-        double rpm = wheelRpm(); double kind = kinds.size() >= onBoard ? kinds.poll() : 1; onBoard--; shot++;
+        if (pushesWheel && wheelRpm() < 100) wheel.w = 40; double rpm = wheelRpm(); double kind = kinds.size() >= onBoard ? kinds.poll() : 1; onBoard--; shot++;
         double seconds = biteSeconds, joules = ballJoules * Math.max(0.5, 1 + 0.12 * random.nextGaussian()) * Math.max(0.1, (rpm * rpm) / 9e6);
         wheel.extraNm = joules / Math.max(20, wheel.w) / seconds; brakeWheelUntil = world.t + seconds;
         // Where does it go? Fly it: straight out of the turret, plus the robot's own speed, plus some luck.

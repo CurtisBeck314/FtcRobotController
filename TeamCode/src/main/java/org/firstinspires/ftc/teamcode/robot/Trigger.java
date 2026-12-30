@@ -62,6 +62,11 @@ public final class Trigger {
         return servo != null && !open && sinceTold.seconds() > Settings.Trigger.SECONDS;
     }
 
+    /** The next setOpen() sends the position again, even if it's the same. In case the servo never got the message. */
+    public void sendAgain() {
+        sayItAgain = true;
+    }
+
     /**
      * A hub was quiet for this many seconds, and now it's back. If we told the servo something in that time it got lost, so
      * the next setOpen() says it again. (Not from here, because this also gets called during INIT, and then nothing may move.)

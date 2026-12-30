@@ -10,6 +10,8 @@ for turret in no servos yes; do
   for part in 0 1 2 3; do running; ./java.sh -Dturret=$turret tests.Broken $part 4 > $OUT/tele-broken$part-$turret 2>&1 & done
 done
 running; (./java.sh tests.Restart save $OUT/measured.txt; ./java.sh tests.Restart load $OUT/measured.txt) > $OUT/tele-restart 2>&1 &
+running; ./java.sh tests.Taps > $OUT/tele-taps 2>&1 &
+running; ./java.sh tests.Trig > $OUT/tele-trig 2>&1 &
 for side in red blue; do for plan in 0 1 2 3 4; do for when in first second; do
   running; ./java.sh tests.Try $side $plan $when > $OUT/auto-$side-$plan-$when 2>&1 &
   for turret in servos yes; do running; ./java.sh -Dturret=$turret tests.Try $side $plan $when > $OUT/auto-$side-$plan-$when-turret-$turret 2>&1 & done
