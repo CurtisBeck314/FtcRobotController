@@ -1,0 +1,4 @@
+package tests; import bench.*; import java.io.*; import java.nio.file.*; import org.firstinspires.ftc.teamcode.robot.*;
+/** Runs Turret Tune on one pretend turret and prints what it wrote down. ./java.sh -Dslow=18 tests.TuneNotes 20 */
+public class TuneNotes { public static void main(String[] a) throws Exception { Measured.file = TempFolder.measured(); Broken.rememberSettings(); Tune.robot(Integer.parseInt(a[0])); Tune.byHand(); Tune.go(400); System.out.println(Tune.m.screen.toString().substring(0, 300)); Tune.m.stop();
+  File[] files = Measured.file.getParentFile().listFiles((d, n) -> n.endsWith(".csv")); for (File f : files) { System.out.println(f); for (String l : Files.readAllLines(f.toPath())) { String[] c = l.split(",", -1); if (c.length > 11 && !c[11].isEmpty()) System.out.println(c[0] + " " + c[1] + " " + c[11]); } } System.exit(0); } }

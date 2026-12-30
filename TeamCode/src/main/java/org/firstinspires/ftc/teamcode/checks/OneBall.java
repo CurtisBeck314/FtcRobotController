@@ -8,6 +8,7 @@ import org.firstinspires.ftc.teamcode.Settings;
 import org.firstinspires.ftc.teamcode.robot.Intake;
 import org.firstinspires.ftc.teamcode.robot.Measured;
 import org.firstinspires.ftc.teamcode.robot.Robot;
+import org.firstinspires.ftc.teamcode.robot.ShotCounter;
 import org.firstinspires.ftc.teamcode.robot.SmallFile;
 
 import java.io.BufferedWriter;
@@ -17,7 +18,7 @@ import java.io.IOException;
 import java.util.Locale;
 
 /**
- * One tap, one ball. The two programs that use this are "One Ball" (with buttons) and "One Ball Tuner" (all by itself).
+ * One tap, one ball. Three programs use this: "One Ball" (with buttons), "One Ball Tuner" and "Film Shots" (both all by themselves).
  *
  * How it lets only one ball through:
  *   1. SEAT (reload): the trigger is closed. Only the transfer runs, and the intake gives the balls short pushes, until a ball is at the
@@ -46,7 +47,8 @@ abstract class OneBall extends OpMode {
     enum Step { IDLE, PICK_UP, UNJAM, FREE, COUNT_DOWN, SPIN_UP, SEAT, READY, OPEN, BACK, PUSH, LOOK, CLOSE, ALL, CLEAR, OUT, PAUSE, SIGNAL, DONE, STOPPED }
 
     private static final String FILE = "one-ball.txt";
-    private static final double RPM = 3000;
+    /** The speed we learned everything at. */
+    private static final double NORMAL_RPM = 3000;
     /** The transfer never pushes longer than this without a ball. */
     private static final double LONGEST_PUSH = 0.6;
     /** After a ball, the transfer pulls back this long. The first 0.1 seconds only stop it. With an encoder it knows how far. */
@@ -66,9 +68,13 @@ abstract class OneBall extends OpMode {
     private static final double REACHES_TRIGGER = 1.0;
     private static final String NOT_HOLDING = "THE TRIGGER DIDN'T HOLD THE BALL. Everything is off. Look at its arm, its screw and its wire.";
 
+    private final String name;
     private final boolean byItself;
     protected Robot robot;
+    /** The wheel's speed. "Film Shots" changes it every round. */
+    protected double rpm = NORMAL_RPM;
     private final BallFeeler feeler = new BallFeeler();
+    private final ShotCounter counter = new ShotCounter();      // for when they all come out right behind each other
     private Step step = Step.IDLE;
     private Step afterFree = Step.SEAT;
     private final ElapsedTime inStep = new ElapsedTime();
@@ -91,7 +97,7 @@ abstract class OneBall extends OpMode {
     private int jams;
 
     // This load of balls
-    private int round;
+    protected int round;            // 0 is the first one
     private int loaded;
     private int left;               // how many are still in it, as far as we know
     private int number;             // the ball we're on, or the last one. 0 is the first of four, 3 the last
@@ -101,6 +107,9 @@ abstract class OneBall extends OpMode {
     private int singles;
     private int doubles;
     private int nothings;           // taps in a row where nothing came out
+    private int outThisRound;
+    private boolean didAll;         // it already shot all of them at once
+    private double lastOutAt;       // when the last ball went out
     private int slipped;            // balls that got past the closed trigger while the wheel was on
 
     // This ball
@@ -140,17 +149,18 @@ abstract class OneBall extends OpMode {
     private String reasonNow = "";
 
     private String lastResult = "";
-    private String why = "";
+    protected String why = "";
     private boolean finishing;
     private BufferedWriter file;
 
-    OneBall(boolean byItself) {
+    OneBall(String name, boolean byItself) {
+        this.name = name;
         this.byItself = byItself;
     }
 
     @Override
     public void init() {
-        robot = new Robot(hardwareMap, byItself ? "One Ball Tuner" : "One Ball");
+        robot = new Robot(hardwareMap, name);
         robot.balls.setOnBoard(0);
         telemetry.setMsTransmissionInterval(100);
         load();
@@ -158,7 +168,7 @@ abstract class OneBall extends OpMode {
 
     @Override
     public void init_loop() {
-        if (byItself) telemetry.addLine("It does everything BY ITSELF after PLAY: picks up four, counts down, and SHOOTS THEM ONE BY ONE OVER THE INTAKE.");
+        if (byItself) telemetry.addLine("It does everything BY ITSELF after PLAY: picks up four, counts down, and SHOOTS THEM OVER THE INTAKE.");
         else showButtons();
         telemetry.addLine("Safety glasses on. Point the intake away from people. Roll the balls in from the side.");
         telemetry.addLine("Nothing in the robot, nobody near it? Press PLAY.");
@@ -175,11 +185,43 @@ abstract class OneBall extends OpMode {
         } catch (IOException e) {
             file = null;        // it works without it
         }
-        write("# " + (byItself ? "One Ball Tuner" : "One Ball") + ". " + describe());
+        write("# " + name + ". " + describe());
         write("round,ball,rpm,tries,back_s,intake,tap_at,open_at,push_at,felt_at,stop_at,balls_out,rpm_lost,wheel_before,wheel_low,"
                 + "volts_before,volts_low,transfer_amps,seat_s,seat_tries,ticks_push,ticks_felt,ticks_back,ticks_seat,encoder,gentle,result,why");
         newLoad();
         if (byItself) startRound();
+    }
+
+    // ------------------------------------------------------------------ what "Film Shots" does differently
+
+    /** Before every round. The round can change the wheel's speed. */
+    protected void planRound() {
+    }
+
+    /** Shoot this round's balls all at once? */
+    protected boolean isBurst() {
+        return false;
+    }
+
+    /** At least this many seconds between ball "ball" (1 to 3) and the one before it. Only when it runs by itself. */
+    protected double secondsBefore(int ball) {
+        return 0;
+    }
+
+    /** What it says before the wheel starts. */
+    protected String getWarning() {
+        return "Shooting in three seconds. Stand clear.";
+    }
+
+    /** Is it done? Then why, or null to go on. */
+    protected String whyDone(int perfect) {
+        if (perfect >= 5) return "Five rounds in a row where every ball went out alone.";
+        return round >= 15 ? "15 rounds are done." : null;
+    }
+
+    /** This load is empty. Returns false to do the same round again. */
+    protected boolean isRoundGood(int out) {
+        return true;
     }
 
     // ------------------------------------------------------------------ every loop
@@ -190,7 +232,7 @@ abstract class OneBall extends OpMode {
         buttons();
         robot.drivePowers(0, 0, 0);
         boolean spinning = isWheelOn();
-        robot.spin(spinning ? RPM : 0);
+        robot.spin(spinning ? rpm : 0);
         if (!robot.now.wheelReady) sinceNotReady.reset();
         if (!spinning || robot.now.wheelRpm > 400) wheelStuck.reset();
         if (wheelStuck.seconds() > 0.5) {
@@ -218,8 +260,9 @@ abstract class OneBall extends OpMode {
                 break;
             case SPIN_UP:
                 move(0, 0, false);
-                // One second at full speed, so it knows what the wheel does without a ball.
-                if (sinceNotReady.seconds() > 1.2) goTo(Step.SEAT);
+                // A moment at full speed, so it knows what the wheel does without a ball. (At 3000 a good wheel leaves the "ready" range for a
+                // moment once or twice a second. That's fine too, as long as it's close.)
+                if (sinceNotReady.seconds() > 1.5 || (inStep.seconds() > 4 && robot.now.wheelRpm > 0.95 * rpm)) goTo(Step.SEAT);
                 else if (inStep.seconds() > 6) finish(String.format(Locale.US, "The wheel only got to %.0f RPM. Run 2 Shooter Tuner.", robot.now.wheelRpm));
                 break;
             case SEAT:
@@ -234,7 +277,7 @@ abstract class OneBall extends OpMode {
                     openedAt = robot.now.time;
                     startTry();
                 } else if (inStep.seconds() > 4) {
-                    stop(String.format(Locale.US, "The wheel can't hold %.0f RPM any more (it's at %.0f). Is the battery empty?", RPM, robot.now.wheelRpm));
+                    stop(String.format(Locale.US, "The wheel can't hold %.0f RPM any more (it's at %.0f). Is the battery empty?", rpm, robot.now.wheelRpm));
                 }
                 break;
             case BACK:
@@ -262,7 +305,7 @@ abstract class OneBall extends OpMode {
                 break;
             case OUT:
                 move(-1, -1, false);
-                if (byItself || finishing ? inStep.seconds() > OUT_SECONDS : !gamepad1.left_bumper && inStep.seconds() > 0.3) endRound();
+                if (byItself || finishing ? inStep.seconds() > (left > 1 ? 2 : 1) * OUT_SECONDS : !gamepad1.left_bumper && inStep.seconds() > 0.3) endRound();
                 break;
             case PAUSE:
                 move(0, 0, false);
@@ -393,9 +436,11 @@ abstract class OneBall extends OpMode {
         left = loaded;          // if it thinks it's empty, SEAT finds out
         tapped = wantAll = retrying = false;
         waitingToWrite = false;
-        slipped = nothings = 0;
+        slipped = nothings = outThisRound = 0;
+        didAll = false;
+        lastOutAt = -99;
         why = resultNow = reasonNow = "";
-        telemetry.speak("Shooting in three seconds. Stand clear.");
+        telemetry.speak(getWarning());
         if (triggerOpen) free(Step.COUNT_DOWN);
         else goTo(Step.COUNT_DOWN);
     }
@@ -490,7 +535,7 @@ abstract class OneBall extends OpMode {
 
     /** Now we know if there really is another ball. That's the best check of what we felt. */
     private void checkTheCount(boolean ballThere) {
-        if (ballThere && left == 0) {
+        if (ballThere && left == 0 && nothings < 3) {       // after three times four pushes it's stuck, so don't try forever
             left = 1;           // we thought it was empty
             reasonNow += " There's still a ball, so it had one more than we thought, or it felt one that wasn't there.";
         } else if (!ballThere && left > 1) {
@@ -502,14 +547,17 @@ abstract class OneBall extends OpMode {
 
     private void ready() {
         move(0, 0, false);
+        boolean go = byItself && inStep.seconds() > 0.4 && sinceNotReady.seconds() > 0.2;
+        if (go && isBurst() && !didAll) wantAll = true;
         if (wantAll) {
             tapped = wantAll = false;
+            didAll = true;
             outNow = 0;
             allAlone = false;
             goTo(Step.ALL);
             return;
         }
-        if (byItself && !tapped && inStep.seconds() > 0.4 && sinceNotReady.seconds() > 0.2) {
+        if (go && !tapped && robot.now.time - lastOutAt > secondsBefore(Math.max(0, Math.min(3, 4 - left)))) {
             tapped = true;
             tapAt = robot.now.time;
         }
@@ -596,7 +644,11 @@ abstract class OneBall extends OpMode {
     /** One ball is out, or two, or we gave up. Learn from it. */
     private void finishBall() {
         int n = number;
-        if (outNow == 1 && feeler.getMost() > (withIntake ? BallFeeler.TWO_BALLS : BallFeeler.TWO_BALLS_SLOW)) outNow = 2;
+        if (outNow > 0) mostMissing = Math.max(mostMissing, feeler.getMost());
+        if (outNow == 1 && feeler.getMost() > feeler.getTwoBalls(withIntake)) {
+            outNow = 2;
+            countShot(feltAt + 0.07);       // that's how close together two balls leave
+        }
         left = Math.max(0, left - outNow);
         if (outNow == 1) {
             resultNow = "one";
@@ -634,8 +686,8 @@ abstract class OneBall extends OpMode {
         boolean open = inStep.seconds() > Settings.Trigger.SECONDS;
         move(open ? 1 : 0, open ? 1 : 0, true);
         if (inStep.seconds() > Settings.Trigger.SECONDS + 1.2) {
-            write(String.format(Locale.US, "# Round %d: all at once.", round + 1));
-            lastResult = "All at once.";
+            lastResult = String.format(Locale.US, "All at once: %d felt.", outNow);
+            write(String.format(Locale.US, "# Round %d: %s", round + 1, lastResult));
             left = 0;
             goTo(Step.CLOSE);       // and then SEAT looks if one stayed behind
         }
@@ -646,10 +698,18 @@ abstract class OneBall extends OpMode {
     private void watchTheWheel(boolean spinning) {
         lowestWheel = Math.min(lowestWheel, robot.now.wheelRpm);
         boolean watching = spinning && (step != Step.SPIN_UP || sinceNotReady.seconds() > 0.1);
-        boolean felt = feeler.update(robot.now.time, robot.shooter.getWheel().getLostRpm(), RPM - robot.now.wheelRawRpm, watching);
+        double lost = robot.shooter.getWheel().getLostRpm();
+        boolean felt = feeler.update(robot.now.time, lost, rpm - robot.now.wheelRawRpm, watching);
+        // All at once they come out right behind each other. Then count them the way TeleOp does.
+        double bite = Settings.Counting.RPM_PER_BALL * rpm / Settings.Counting.AT_RPM;
+        if (counter.update(lost, step == Step.ALL, robot.getDt(), bite) && (left == 0 || outNow < left)) {
+            outNow++;
+            countShot(robot.now.time);
+        }
+        if (step == Step.ALL) return;
         if (step == Step.PUSH || step == Step.LOOK) mostMissing = Math.max(mostMissing, feeler.isFeeling() ? feeler.getMost() : feeler.getMissing());
         if (felt) {
-            robot.addShotWeMissed(robot.now.time - 0.06);       // so the log gets a line for it
+            if (step != Step.SPIN_UP) countShot(robot.now.time);        // no ball can leave yet, so that was the wheel settling
             boolean ourShot = step == Step.PUSH || step == Step.LOOK || step == Step.BACK || step == Step.OPEN || (step == Step.FREE && afterFree == Step.LOOK);
             if (ourShot) {
                 if (outNow == 0) {
@@ -657,7 +717,7 @@ abstract class OneBall extends OpMode {
                     ticksAtFelt = robot.transfer.getTicks();
                 }
                 outNow++;
-            } else if (step != Step.ALL && step != Step.CLEAR && step != Step.SPIN_UP) slippedOut();
+            } else if (step != Step.CLEAR && step != Step.SPIN_UP) slippedOut();
         }
 
         // While the wheel is off it stands still. If it turns anyway, a ball went through it, and the trigger should have stopped that.
@@ -666,6 +726,13 @@ abstract class OneBall extends OpMode {
         if (!closedAndOff) wheelStill.reset();
         else if (raw > 20 && wheelStill.seconds() < 1.5) wheelStill.reset();        // it's still slowing down
         else if (raw > 100 && step != Step.IDLE) stop(NOT_HOLDING);
+    }
+
+    /** So the log gets a line for this ball. We feel it a moment after it touched the wheel. */
+    private void countShot(double feltAt) {
+        outThisRound++;
+        lastOutAt = feltAt;
+        robot.addShotWeMissed(feltAt - 0.06);
     }
 
     /** One got past the closed trigger. So the last tap gave two balls, not one. Push more gently from now on. */
@@ -684,7 +751,7 @@ abstract class OneBall extends OpMode {
         }
         lastResult = "Ball " + (number + 1) + ": " + resultNow + ". " + reasonNow.trim();
         save();
-        if (slipped >= 2 || resultNow.isEmpty()) stop(NOT_HOLDING);
+        if (slipped >= 2 || (resultNow.isEmpty() && !retrying)) stop(NOT_HOLDING);
         else goTo(Step.CLOSE);
     }
 
@@ -703,6 +770,8 @@ abstract class OneBall extends OpMode {
 
     private void startRound() {
         newLoad();
+        planRound();
+        feeler.setRpm(rpm);
         robot.balls.setOnBoard(0);
         telemetry.speak(round == 0 ? "Ready for balls." : "Ready for four more balls.");
         goTo(Step.PICK_UP);
@@ -713,7 +782,7 @@ abstract class OneBall extends OpMode {
         if (loaded > 0) {
             perfect = allAlone && loaded == 4 ? perfect + 1 : 0;
             write(String.format(Locale.US, "# Round %d: %s. Perfect rounds in a row: %d. %s", round + 1, allAlone ? "every ball went out alone" : "not perfect", perfect, describe()));
-            round++;
+            if (isRoundGood(outThisRound)) round++;
         }
         loaded = 0;
         robot.balls.setOnBoard(0);
@@ -737,8 +806,8 @@ abstract class OneBall extends OpMode {
     }
 
     private void afterPause() {
-        if (perfect >= 5) finish("Five rounds in a row where every ball went out alone.");
-        else if (round >= 15) finish("15 rounds are done.");
+        String done = whyDone(perfect);
+        if (done != null) finish(done);
         else if (robot.now.batteryVolts < LOWEST_VOLTS) finish(String.format(Locale.US, "The battery is down to %.1f volts. Put in a full one.", robot.now.batteryVolts));
         else startRound();
     }
@@ -801,6 +870,7 @@ abstract class OneBall extends OpMode {
     }
 
     private void save() {
+        if (rpm != NORMAL_RPM) return;
         SmallFile.save(FILE, longest[0], longest[1], longest[2], longest[3], good[0], good[1], good[2], good[3], gentle);
     }
 
@@ -825,7 +895,7 @@ abstract class OneBall extends OpMode {
         if (!waitingToWrite) return;
         waitingToWrite = false;
         write(String.format(Locale.US, "%d,%d,%.0f,%d,%.2f,%d,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%.0f,%.0f,%.0f,%.2f,%.2f,%.1f,%.2f,%d,%.0f,%.0f,%.0f,%.0f,%d,%.2f,%s,%s",
-                round + 1, number + 1, RPM, tries, backNow, withIntake ? 1 : 0, tapAt, openedAt, pushedAt, feltAt, stoppedAt, outNow, mostMissing,
+                round + 1, number + 1, rpm, tries, backNow, withIntake ? 1 : 0, tapAt, openedAt, pushedAt, feltAt, stoppedAt, outNow, mostMissing,
                 wheelBefore, lowestWheel, voltsBefore, lowestVolts, mostAmps, seatSeconds, seatTries,
                 ticksAtPush, ticksAtFelt, ticksPulled, ticksAtSeat, robot.transfer.hasEncoder() ? 1 : 0, gentle, resultNow, reasonNow.trim().replace(',', ';')));
         lastResult = "Ball " + (number + 1) + ": " + resultNow + ". " + reasonNow.trim();
@@ -840,6 +910,11 @@ abstract class OneBall extends OpMode {
         } catch (IOException e) {
             file = null;
         }
+    }
+
+    protected void showProgress() {
+        telemetry.addData("Exactly one ball", "%d of %d taps. Two came out: %d", singles, taps, doubles);
+        telemetry.addData("Round", "%d. Perfect rounds in a row: %d", round + 1, perfect);
     }
 
     private void showButtons() {
@@ -895,8 +970,7 @@ abstract class OneBall extends OpMode {
         }
         if (step != Step.IDLE) telemetry.addLine("Circle (B) = stop everything.");
         if (!lastResult.isEmpty()) telemetry.addLine(lastResult);
-        telemetry.addData("Exactly one ball", "%d of %d taps. Two came out: %d", singles, taps, doubles);
-        telemetry.addData("Round", "%d. Perfect rounds in a row: %d", round + 1, perfect);
+        showProgress();
         telemetry.addData("Wheel", "%.0f RPM", robot.now.wheelRpm);
         telemetry.addData("Transfer's encoder", robot.transfer.hasEncoder() ? "works" : "nothing yet. It also works without it");
         robot.showWarnings(telemetry);

@@ -63,6 +63,8 @@ public final class BallTracker {
         double patience = Settings.Transfer.EMPTY_SECONDS;
         // We should have some, and haven't felt a single one leave. Maybe we just can't feel them, so give it longer.
         if (onBoard > 0 && !feltOne) patience *= 2;
+        // We felt every one of them go.
+        if (onBoard == 0 && feltOne && surprises == 0) patience = Settings.Transfer.EMPTY_SECONDS_SURE;
         if (!canFeelShots) patience = Settings.Transfer.EMPTY_SECONDS_BLIND;
         if (feeding && sinceProgress.seconds() > patience) {
             extraCounted += onBoard;

@@ -18,6 +18,7 @@ import org.firstinspires.ftc.robotcore.external.navigation.CurrentUnit;
 import org.firstinspires.ftc.teamcode.Settings;
 import org.firstinspires.ftc.teamcode.robot.Measured;
 import org.firstinspires.ftc.teamcode.robot.Robot;
+import org.firstinspires.ftc.teamcode.robot.ServoPower;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -33,7 +34,7 @@ import java.util.Locale;
  *   D-pad up/down     pick a motor or a servo
  *   Hold A            run it forward, gently
  *   Hold B            run it backward
- *   D-pad left/right  how much power the motors get (starts at 0.2)
+ *   D-pad left/right  how much power the motors get (starts at 0.4)
  *   Y                 go to the sensor page, and back again
  *
  * Nothing moves unless you're holding A or B.
@@ -84,7 +85,7 @@ public class MotorCheck extends OpMode {
     private final List<String> results = new ArrayList<>();
     private final List<String> others = new ArrayList<>();
     private int picked;
-    private double power = 0.2;
+    private double power = LEAST_POWER;
     private double startTicks;
     private boolean wasRunning;
     private double topAmps;
@@ -92,6 +93,10 @@ public class MotorCheck extends OpMode {
     private final ElapsedTime running = new ElapsedTime();
     private final ElapsedTime sinceRunning = new ElapsedTime();
 
+    /** Our motors need 0.3 to get going. One that gets power and stands still can make the Expansion Hub stop answering. */
+    private static final double LEAST_POWER = 0.4;
+    /** Ticks per second. Slower than this and pulling hard means stuck. A free motor does about 1000, even at the least power. */
+    private static final double STUCK_SPEED = 100;
     /** How long the turret motor may run each time, in seconds. */
     private static final double TURRET_NUDGE = 0.2;
     /** The same for a spinning servo, because it might turn the turret too. */
@@ -131,7 +136,7 @@ public class MotorCheck extends OpMode {
         // We don't tell the servos anything here, because that could make them move.
         servos.addAll(inOrder(hardwareMap.getAll(Servo.class)));
         for (Servo servo : servos) names.add(nameOf(servo) + "   (servo, " + placeOf(servo) + ")");
-        spinners.addAll(inOrder(hardwareMap.getAll(CRServo.class)));
+        for (CRServo spinner : inOrder(hardwareMap.getAll(CRServo.class))) if (mayRun(spinner)) spinners.add(spinner);
         for (CRServo spinner : spinners) names.add(nameOf(spinner) + "   (spinning servo, " + placeOf(spinner) + ")");
         for (int i = 0; i < names.size(); i++) results.add("");
 
@@ -158,6 +163,14 @@ public class MotorCheck extends OpMode {
         return sorted;
     }
 
+    /** A turret servo that's switched off in Settings has its gear off. It must never get any power, so it isn't in the list. */
+    private boolean mayRun(CRServo spinner) {
+        String name = nameOf(spinner);
+        if (name.equals(Settings.Names.TURRET_SPIN_1)) return Settings.Turret.USE_SERVO_1;
+        if (name.equals(Settings.Names.TURRET_SPIN_2)) return Settings.Turret.USE_SERVO_2;
+        return true;
+    }
+
     private String nameOf(HardwareDevice device) {
         StringBuilder all = new StringBuilder();
         for (String name : hardwareMap.getNamesOf(device)) all.append(all.length() > 0 ? " / " : "").append(name);
@@ -179,6 +192,8 @@ public class MotorCheck extends OpMode {
     @Override
     public void start() {
         Robot.forgetPresses(gamepad1);
+        // Without this, a hub gives its servos no power until the first press, and the nudge is over before the servo wakes up.
+        for (CRServo spinner : spinners) ServoPower.turnOn(hardwareMap, spinner);
     }
 
     @Override
@@ -203,7 +218,7 @@ public class MotorCheck extends OpMode {
             if (gamepad1.dpadDownWasPressed()) picked = (picked + 1) % names.size();
         }
         boolean canChangePower = !sensorPage && isMotor(picked);        // only while the power is on the screen
-        if (gamepad1.dpadLeftWasPressed() && canChangePower) power = Math.max(0.1, power - 0.1);
+        if (gamepad1.dpadLeftWasPressed() && canChangePower) power = Math.max(LEAST_POWER, power - 0.1);
         if (gamepad1.dpadRightWasPressed() && canChangePower) power = Math.min(1.0, power + 0.1);
 
         if (run && !wasRunning) running.reset();
@@ -229,7 +244,7 @@ public class MotorCheck extends OpMode {
     private boolean isStuck() {
         if (!isMotor(picked) || running.seconds() < 0.5) return false;
         DcMotorEx motor = motors.get(picked);
-        boolean stuck = Math.abs(motor.getCurrentPosition() - startTicks) < 5 && motor.getCurrent(CurrentUnit.AMPS) > 6 * power;
+        boolean stuck = Math.abs(motor.getVelocity()) < STUCK_SPEED && motor.getCurrent(CurrentUnit.AMPS) > 6 * power;
         if (stuck) results.set(picked, "STUCK, so it's off. Let go and look what's in the way. Is a ball in it?");
         return stuck;
     }

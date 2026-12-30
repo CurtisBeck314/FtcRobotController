@@ -10,10 +10,10 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Points the shooter. Ours turns on one or two spinning servos with position wires (see TurretServos). It also works with a motor, with a
+ * Points the shooter. Ours turns with one spinning servo that has a position wire (see TurretServos). It also works with a motor, with a
  * normal servo, or with no turret at all. Then the whole robot turns instead, and getOutOfReach() is how far.
  *
- * Our servos don't get used until "Turret Servo Check" has set them up. Until then it's "no turret at all", and the turret has to
+ * Our servos don't get used until "Turret Tune" has set them up. Until then it's "no turret at all", and the turret has to
  * face the front.
  *
  * The rest of this is about a turret with a MOTOR. An encoder only knows how far it turned, not where it started. So the turret has to face the
@@ -313,7 +313,7 @@ public final class Turret {
     public String describe() {
         double degrees = Math.toDegrees(angle);
         if (spinners == null) return String.format(Locale.US, "%.0f degrees. If it's really facing FRONT, HOLD A for a second.", degrees);
-        return String.format(Locale.US, "points %.0f degrees to its %s", Math.abs(degrees), degrees < 0 ? "RIGHT" : "LEFT");
+        return String.format(Locale.US, "points %.0f degrees to its %s%s", Math.abs(degrees), degrees < 0 ? "RIGHT" : "LEFT", spinners.isSure() ? "" : "   (JUST A GUESS)");
     }
 
     /** What's wrong with it, for the Driver Station. Blank if it's fine. */

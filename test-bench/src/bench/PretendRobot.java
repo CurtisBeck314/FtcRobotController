@@ -33,7 +33,7 @@ public final class PretendRobot implements World.Thing {
     public static Random random(long seed) { return new Random((seed + 1) * 0x9E3779B97F4A7C15L); }
 
     // ---- how this pretend robot is built
-    public double ballJoules = 1.2;             // energy a ball takes from the wheel at 3000 RPM (a guess)
+    public double ballJoules = REAL_FEED ? 1.5 : 1.2;             // energy a ball takes from the wheel at 3000 RPM (a guess)
     public double feedFirstSeconds = 0.22, feedGapSeconds = 0.20;   // at full transfer power
     public double turretLimit = Math.toRadians(100); public double turretGear = 5.592, turretLimitRight = Double.NaN, exitHeight = 15, exitForward = 4;
     /** Balls get past the trigger while it's further open than this. 1 is closed and 0.5 is open. */ public double gapStarts = 0.75;
@@ -42,10 +42,10 @@ public final class PretendRobot implements World.Thing {
     /** How long a ball rubs on the wheel. Softer balls take longer. */ public double biteSeconds = 0.025;
 
     // ---- gaps between the rollers, like on the real robot: a ball in a gap only moves if another one pushes it, or by its own speed
-    /** Where every ball is, in inches from the front: [place, speed]. Intake 0 to 8, a gap, transfer 9 to 15, a gap with the trigger at 16, and the wheel at 17. */ public boolean gaps = false; public final List<double[]> chain = new ArrayList<>();
-    /** How fast a ball slows down in a gap, and how fast the transfer gets it going, in inches per second per second. */ public double gapSlow = 15, transferGrip = 15; /** The transfer motor's label says a ball goes 10 in/s, but there may be another gearbox. 2 is twice as fast. */ public double transferTimes = 1; /** Where the transfer starts to touch a ball. On the real robot it only moved the first one (Dec 29). */ public double transferFrom = 9; public static final double WIDE = 2.8;
+    /** Where every ball is, in inches from the front: [place, speed]. Intake 0 to 8, a gap, transfer 9 to 15, a gap with the trigger at 16, and the wheel at 17. */ public boolean gaps = REAL_FEED; /** Feeds like the real robot did on Dec 29. False: one ball after another, evenly, whatever pushes. */ public static boolean REAL_FEED = !"no".equals(System.getProperty("realfeed")); public final List<double[]> chain = new ArrayList<>();
+    /** How fast a ball slows down in a gap, and how fast the transfer gets it going, in inches per second per second. */ public double gapSlow = 15, transferGrip = REAL_FEED ? 150 : 15; /** The transfer motor's label says a ball goes 10 in/s, but there may be another gearbox. 2 is twice as fast. */ public double transferTimes = REAL_FEED ? 5 : 1; /** Where the transfer starts to touch a ball. On the real robot it only moved the first one (Dec 29). */ public double transferFrom = REAL_FEED ? 12.5 : 9; public static final double WIDE = 2.8;
     /** The next ball gets stuck next to another one, and only backing up helps. */ public int jamAt = -1; public boolean jammed = false; public int fellOut = 0;
-    /** Like log 0006: with the intake pushing from behind too, a ball goes right through the closed trigger. So does one that was in the trigger's way when it closed. And a last ball rolls back while the transfer is off. */ public boolean weakTrigger = false; public double holdsFor = 0.05; public int forced = 0; private double squeezed = 0; private boolean pinched = false, wasOpen = false;
+    /** Like log 0006: with the intake pushing from behind too, a ball goes right through the closed trigger. So does one that was in the trigger's way when it closed. And a last ball rolls back while the transfer is off. */ public boolean weakTrigger = REAL_FEED; public double holdsFor = 0.05; public int forced = 0; private double squeezed = 0; private boolean pinched = false, wasOpen = false;
     private void weak(double dt) {
         boolean open = isGateOpen(); double front = chain.isEmpty() ? 0 : chain.get(0)[0];
         if (wasOpen && !open && front > 15.0) pinched = true; if (open || chain.isEmpty()) { pinched = false; squeezed = 0; } wasOpen = open;
@@ -55,6 +55,7 @@ public final class PretendRobot implements World.Thing {
     }
     private void moveChain(double dt) {
         while (chain.size() > onBoard) chain.remove(chain.size() - 1);
+        if (REAL_FEED && chain.isEmpty() && onBoard > 1) for (double at : new double[]{14.6, 10.8, 8.0, 5.2}) if (chain.size() < onBoard) chain.add(new double[]{at, 0});        // loaded by hand
         while (chain.size() < onBoard) chain.add(new double[]{chain.isEmpty() ? 14.6 : Math.min(0.5, chain.get(chain.size() - 1)[0] - WIDE), 0});
         boolean open = isGateOpen();
         for (double[] b : chain) {
@@ -192,7 +193,7 @@ public final class PretendRobot implements World.Thing {
 
     public boolean isGateOpen() { return !hasTrigger || trigger.at < gapStarts; }
     /** The SDK does this between two programs. The servos lose their power, and stay where they are. */
-    public void betweenPrograms() { trigger.goLimp(); trigger.commandsSent = 0; for (FakeSpinningServo q : spinners) q.goLimp(); }
+    public void betweenPrograms() { trigger.goLimp(); trigger.commandsSent = 0; for (FakeSpinningServo q : spinners) q.goLimp(); java.util.Arrays.fill(hub.extraSignal, false); java.util.Arrays.fill(hub2.extraSignal, false); }
 
     /** A ball that rolls into the wheel while it stands still turns it. */ public boolean pushesWheel = false;
     private void fire() {

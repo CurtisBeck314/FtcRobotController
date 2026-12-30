@@ -61,6 +61,7 @@ final class ShotLog {
     private double firstNumber; // the same as lastNumber, unless two balls were counted at once
     private double lastNumber;
     private double[] atShot;
+    private double countedAt = Double.NaN; // when the ball before this one got counted
     private String mode;
     private String note;
 
@@ -79,6 +80,7 @@ final class ShotLog {
             // Sometimes nobody felt the ball leave, and the robot only works out later when that was. Then go by what it says.
             boolean late = now[LAST_SHOT] != lastShotSoFar && now[LAST_SHOT] > 0 && now[T] - now[LAST_SHOT] > LOOK_BACK;
             double[] top = late ? rowAt(now[LAST_SHOT], now) : topOfHill(now);
+            countedAt = now[T];
             if (watching) writeShot(top[T]); // the ball before this one stops where this one starts
             watching = true;
             atShot = top.clone();
@@ -111,7 +113,7 @@ final class ShotLog {
         double[] top = now;
         for (long i = seen - 2; i >= 0 && i > seen - KEEP; i--) {
             double[] earlier = past[(int) (i % KEEP)];
-            if (now[T] - earlier[T] > LOOK_BACK) break;
+            if (now[T] - earlier[T] > LOOK_BACK || earlier[T] <= countedAt) break; // not past the ball before this one
             if (top != now && top[T] - earlier[T] > STEADY) break; // it was steady before the dip
             if (earlier[RPM] > top[RPM] + NOISE) top = earlier; // still walking up the hill
         }

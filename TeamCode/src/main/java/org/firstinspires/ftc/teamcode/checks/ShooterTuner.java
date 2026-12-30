@@ -110,7 +110,7 @@ public class ShooterTuner extends OpMode {
             case ROLL_OUT:
                 // Still spinning from last time? The powers only go up, so wait until it's slower than the first one makes it.
                 wheel.setTestPower(0);
-                if (wheel.getHubRpm() < 500) {
+                if (wheel.getHubRpm() < 500 && inStep.seconds() > 3) {
                     speedBefore = Math.max(0, wheel.getHubRpm());
                     goTo(Step.TRY_POWERS);
                     startStretch();
@@ -137,6 +137,7 @@ public class ShooterTuner extends OpMode {
         number = 0;
         result = "";
         holdResult = "";
+        telemetry.speak("The wheel starts in three seconds. Stand clear.");
         goTo(Step.ROLL_OUT);
     }
 

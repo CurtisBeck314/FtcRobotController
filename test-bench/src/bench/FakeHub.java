@@ -21,6 +21,25 @@ public final class FakeHub {
 
     public FakeHub(World world) { this.world = world; }
 
+    // ---- the servo sockets. Without any signal they have no 5 volts, and then a servo's position wire says 0 (measured on the real robot, Dec 29)
+    /** How long after the first signal the position wires say something, and how long until a servo really turns. */ public static double WIRE_WAKES = 0.11, SERVO_WAKES = 0.5;
+    final List<java.util.function.BooleanSupplier> signals = new ArrayList<>(); public final boolean[] extraSignal = new boolean[6]; private double powerSince = Double.NaN, noSignalSince = -1;
+    /** Seconds since the servo sockets got power. -1 without power. */
+    public double servoPower() {
+        boolean on = false; for (boolean e : extraSignal) on |= e; for (java.util.function.BooleanSupplier q : signals) on |= q.getAsBoolean();
+        if (on) { noSignalSince = -1; if (Double.isNaN(powerSince)) powerSince = world.t; } else if (noSignalSince < 0) noSignalSince = world.t;
+        if (!on && world.t - noSignalSince > 0.1) powerSince = Double.NaN;
+        return Double.isNaN(powerSince) ? -1 : world.t - powerSince;
+    }
+    /** All signals are gone, and the position wires hold their last number for a moment. */ public boolean fading() { return noSignalSince >= 0 && !Double.isNaN(powerSince); }
+    public final com.qualcomm.robotcore.hardware.ServoController servoController = (com.qualcomm.robotcore.hardware.ServoController) java.lang.reflect.Proxy.newProxyInstance(FakeHub.class.getClassLoader(), new Class<?>[]{com.qualcomm.robotcore.hardware.ServoController.class}, (me, what, in) -> {
+        switch (what.getName()) {
+            case "setServoPosition": if (command()) extraSignal[(Integer) in[0]] = true; return null;
+            case "equals": return me == in[0]; case "hashCode": return System.identityHashCode(me); case "toString": return "pretend servo controller";
+            default: throw new UnsupportedOperationException(what.getName());
+        }
+    });
+
     // ---- FUZZ: behaves like LynxRespondable.awaitAndRetransmit when the hub goes quiet
     public double silentUntil = -1, silentFrom = -1; public boolean notResponding = false; public int lost = 0; public boolean bulkFails = false;
     public void silence(double seconds) { silentFrom = world.t; silentUntil = world.t + seconds; }

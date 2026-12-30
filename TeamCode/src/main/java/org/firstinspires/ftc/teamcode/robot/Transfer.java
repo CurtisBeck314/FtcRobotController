@@ -29,7 +29,6 @@ public final class Transfer {
     private boolean ballAtTrigger;
     private double amps;
     private double batteryVolts = 12;
-    private double testPower;               // 0 means use the settings
 
     // The encoder. Its wire is in another motor's socket (see Settings.Names.TRANSFER_ENCODER), and we only ever read that one.
     private final DcMotorEx otherSocket;
@@ -50,16 +49,11 @@ public final class Transfer {
         otherSocket = socket.isEmpty() ? null : hardwareMap.tryGet(DcMotorEx.class, socket);
     }
 
-    /**
-     * Call once per loop.
-     *
-     * @param mayStop false keeps it at full power. With no encoder on the intake, the battery jumping back up when this
-     *                motor turns off would look like a ball.
-     */
-    public void update(boolean mayStop) {
+    /** Call once per loop. */
+    public void update() {
         readEncoder();
-        if (state == State.FEED || state == State.OUT || !mayStop) ballAtTrigger = false;
-        boolean running = state == State.PICKUP && !ballAtTrigger && mayStop;
+        if (state == State.FEED || state == State.OUT) ballAtTrigger = false;
+        boolean running = state == State.PICKUP && !ballAtTrigger;
         // Reading the amps takes 2 ms, so only when we need them, and not every loop.
         if (!running) sinceStart.reset();
         if (running && (reloading || sinceAmps.seconds() > 0.04)) {
@@ -117,6 +111,11 @@ public final class Transfer {
         return Double.isNaN(ticks) ? 0 : ticks;
     }
 
+    /** We stopped shooting with balls left, so the next one is already up there. Pushing now could squeeze it through the closed trigger. */
+    public void ballStaysAtTrigger() {
+        ballAtTrigger = true;
+    }
+
     /** All the balls are out, so there's nothing at the trigger. */
     public void robotIsEmpty() {
         ballAtTrigger = false;
@@ -126,11 +125,6 @@ public final class Transfer {
     void runByHand(double power, boolean triggerOpen) {
         state = power > 0 ? triggerOpen ? State.FEED : State.PICKUP : power < 0 ? State.OUT : State.OFF;
         motor.setPower(Math.signum(power));
-    }
-
-    /** Feed with this power instead of the one in Settings. 0 goes back to normal. Only for "Shooter Study". */
-    public void setTestPower(double power) {
-        testPower = power;
     }
 
     /** Only for FEED_VOLTS. */
@@ -149,7 +143,7 @@ public final class Transfer {
                 break;
             case FEED:
                 double volts = Settings.Transfer.FEED_VOLTS;
-                motor.setPower(testPower > 0 ? testPower : volts > 0 ? Math.min(1, volts / Math.max(8, batteryVolts)) : Settings.Transfer.FEED_POWER);
+                motor.setPower(volts > 0 ? Math.min(1, volts / Math.max(8, batteryVolts)) : Settings.Transfer.FEED_POWER);
                 break;
             case OUT:
                 motor.setPower(Settings.Transfer.OUT_POWER);

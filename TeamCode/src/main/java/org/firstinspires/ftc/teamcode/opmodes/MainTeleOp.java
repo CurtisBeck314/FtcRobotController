@@ -77,6 +77,8 @@ public class MainTeleOp extends OpMode {
     private final ElapsedTime sinceText = new ElapsedTime();
     private final ElapsedTime startHeld = new ElapsedTime();
     private final ElapsedTime bumperHeld = new ElapsedTime();
+    private final ElapsedTime sincePushOut = new ElapsedTime();
+    private boolean pushingOut;             // somebody tapped the left bumper
     private final ElapsedTime triggerHeld = new ElapsedTime();
 
     private boolean backupShotsOn;          // the Y switch
@@ -313,11 +315,17 @@ public class MainTeleOp extends OpMode {
         // they pick up balls would get a fifth one.
         if (!robot.balls.isFull()) runAnyway = false;
         boolean rightHeld = (gamepad1.right_bumper || gamepad2.right_bumper) && bumperHeld.seconds() > 0.3 && runAnyway;
-        boolean leftHeld = gamepad1.left_bumper || gamepad2.left_bumper;
+        // Pushing out sets the count to zero. So even a short tap keeps pushing long enough that the balls are really out.
+        if (gamepad1.leftBumperWasPressed() | gamepad2.leftBumperWasPressed()) {
+            pushingOut = true;
+            sincePushOut.reset();
+        }
+        if (sincePushOut.seconds() > Settings.Intake.PUSH_OUT_SECONDS + 0.1) pushingOut = false;
+        boolean leftHeld = gamepad1.left_bumper || gamepad2.left_bumper || pushingOut;
         if (rightHeld) intakeOn = true;
 
         if (leftHeld) robot.askIntake(Intake.Ask.OUT);
-        else if (rightHeld) robot.askIntake(Intake.Ask.ANYWAY);
+        else if (rightHeld) robot.askIntake(Intake.Ask.PUSH);
         else if (intakeOn) robot.askIntake(Intake.Ask.IN);
         else robot.askIntake(Intake.Ask.OFF);
     }
@@ -333,11 +341,12 @@ public class MainTeleOp extends OpMode {
 
         switch (mode) {
             case QUICK:
-                // Shoot on the way as soon as it's a good shot. Once we're there and almost stopped, just empty it.
+                // One ball can go on the way, as soon as it's a good shot. More than one all leave in one push, and while the robot brakes
+                // the last ones would miss. So those wait until we're there and almost stopped.
                 boolean there = !canDriveItself()
                         || (spot.distanceTo(robot.now.pose) < 4 && robot.now.motion.speed() < 10);
                 if (there) robot.shoot(Shooting.Style.FAST);
-                else robot.shoot(Shooting.Style.SURE);
+                else robot.shoot(Shooting.Style.SURE, robot.balls.getOnBoard() <= 1 || !Settings.Transfer.FULL_PUSH);
                 break;
             case MOVING:
                 robot.shoot(Shooting.Style.SURE);
@@ -502,7 +511,7 @@ public class MainTeleOp extends OpMode {
         return !robot.turret.canTurn() && !robot.turret.isBroken();
     }
 
-    /** True when the corner shot is with both back corners on the walls. Our two servos do it the same way, so drivers only learn one spot. */
+    /** True when the corner shot is with both back corners on the walls. Our turret servo does it the same way, so drivers only learn one spot. */
     private boolean isCornerDiagonal() {
         return robot.turret.hasWires() || isTurretFixed();
     }

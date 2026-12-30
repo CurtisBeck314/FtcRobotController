@@ -32,7 +32,7 @@ import org.firstinspires.ftc.teamcode.shared.Pose;
 public class PositionCheck extends OpMode {
     enum Part { FORWARD, LEFT, SPIN, TURNS, DRIFT }
 
-    private static final double SPIN_POWER = 0.3;
+    private static final double SPIN_POWER = 0.45;
     private static final double SPIN_TURNS = 4;
     private static final double MM = 25.4;
 

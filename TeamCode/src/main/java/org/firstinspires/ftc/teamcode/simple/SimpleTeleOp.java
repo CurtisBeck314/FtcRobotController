@@ -5,12 +5,17 @@ import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.Servo;
+import com.qualcomm.robotcore.util.ElapsedTime;
+
+import org.firstinspires.ftc.robotcore.external.navigation.CurrentUnit;
 
 /**
  * The plain backup program. If anything goes wrong with the fancy one, run this.
  *
- * It has the same buttons and powers as TELE/biobuzz_simple.java, set up the same way: one method for each
- * part of the robot, and loop() calls them all. It doesn't use any other file, so nothing else can break it.
+ * It has the same buttons as TELE/biobuzz_simple.java, set up the same way: one method for each part of the robot, and
+ * loop() calls them all. It doesn't use any other file, so nothing else can break it.
+ * Two things are different, because we measured them on December 29: the shooter holds its speed on any battery, and the
+ * transfer stops when a ball is at the closed trigger.
  *
  *   GAMEPAD 1
  *   Right stick              drive
@@ -29,9 +34,13 @@ import com.qualcomm.robotcore.hardware.Servo;
 @TeleOp(name = "Simple TeleOp", group = "1 Backup")
 public class SimpleTeleOp extends OpMode {
 
-    private static final double INTAKE_POWER = 0.85;
+    // Full power, because a motor that's stuck at part power can make the Expansion Hub stop answering.
+    private static final double INTAKE_POWER = 1.0;
     private static final double TRANSFER_POWER = 1.0;
-    private static final double SHOOTER_POWER = 0.85;
+    // Our math says this is right for straight in front of the hive, touching the wall. Faster goes farther. A GUESS until we've tried it there.
+    private static final double SHOOTER_RPM = 2540;
+    // The transfer pulls this many amps when a ball is stuck at the closed trigger. It's 2 or 3 when it turns.
+    private static final double STUCK_AMPS = 4.5;
 
     // The servo called "Trigger" is a gate between the transfer and the shooter. No ball gets through while it's closed.
     private static final double TRIGGER_CLOSED = 0.908;
@@ -42,6 +51,9 @@ public class SimpleTeleOp extends OpMode {
     private DcMotorEx lfm, lbm, rfm, rbm;
     private DcMotorEx intake, transfer, leftShooter, rightShooter;
     private Servo trigger;
+
+    private boolean ballAtTrigger;
+    private final ElapsedTime transferOn = new ElapsedTime();
 
     private String missing = "";        // the names we couldn't find
 
@@ -112,25 +124,54 @@ public class SimpleTeleOp extends OpMode {
     private void intakeTask() {
         if (gamepad1.right_bumper) {
             setPower(intake, INTAKE_POWER);
-            setPower(transfer, TRANSFER_POWER);
+            transferIn();
         } else if (gamepad1.left_bumper) {
             setPower(intake, -INTAKE_POWER);
             setPower(transfer, -TRANSFER_POWER);
+            ballAtTrigger = false;
+            transferOn.reset();
         } else {
             setPower(intake, 0);
             setPower(transfer, 0);
+            transferOn.reset();
         }
+    }
+
+    /** Moves balls up. When the first one is at the closed trigger it stops, or the ball gets squeezed past the trigger into the wheel. */
+    private void transferIn() {
+        if (gamepad2.triangle) {
+            ballAtTrigger = false;
+        } else if (transfer != null && transferOn.seconds() > 0.15 && transfer.getCurrent(CurrentUnit.AMPS) > STUCK_AMPS) {
+            ballAtTrigger = true;       // (every motor pulls a lot in its first 0.15 seconds)
+        }
+        if (ballAtTrigger) transferOn.reset();
+        setPower(transfer, ballAtTrigger ? 0 : TRANSFER_POWER);
     }
 
     private void shooterTask() {
         // Both motors turn the same wheel.
         if (gamepad2.right_trigger_pressed) {
-            setPower(leftShooter, SHOOTER_POWER);
-            setPower(rightShooter, SHOOTER_POWER);
+            double power = shooterPower();
+            setPower(leftShooter, power);
+            setPower(rightShooter, power);
         } else {
             setPower(leftShooter, 0);
             setPower(rightShooter, 0);
         }
+    }
+
+    /**
+     * The power that keeps the wheel at SHOOTER_RPM. With the same power all the time, a tired battery shoots short, and so do balls 3 and 4.
+     * The numbers are from 2 Shooter Tuner.
+     */
+    private double shooterPower() {
+        double volts = 1.035 + 0.002467 * SHOOTER_RPM;
+        if (leftShooter != null) {
+            double tooSlow = SHOOTER_RPM - getRpm(leftShooter);
+            volts += Math.max(-2, Math.min(2, 0.008 * tooSlow));       // a bit more after a ball, a bit less when it's too fast
+        }
+        double battery = hardwareMap.voltageSensor.iterator().next().getVoltage();
+        return Math.max(0, Math.min(1, volts / Math.max(9, battery)));
     }
 
     private void triggerTask() {

@@ -22,7 +22,7 @@ public class BurstStudy extends FeedStudy {
     private static final int[][] ROUNDS = {
             {FAST, 3000}, {FAST, 3000}, {FAST, 3000},
             {FAST, 2500}, {FAST, 2000}, {FAST, 2750}, {FAST, 2250},
-            {FAST, 2000}, {FAST, 2500}, {FAST, 2250}, {FAST, 2750}};
+            {FAST, 2000}, {FAST, 2500}, {FAST, 2250}, {FAST, 2750}, {FAST, 3000}};
 
     public BurstStudy() {
         super("Burst Study", ROUNDS, "burst-study.txt");

@@ -99,14 +99,14 @@ public final class Settings {
         public static boolean BACK_ROLLER_REVERSED = false;
 
         /**
-         * For a turret that turns with a motor or with a normal servo. Ours has two spinning servos instead, so both are blank.
+         * For a turret that turns with a motor or with a normal servo. Ours has a spinning servo instead, so both are blank.
          */
         public static String TURRET_MOTOR = "";
         public static boolean TURRET_MOTOR_REVERSED = false;
         public static String TURRET_SERVO = "";
         /**
-         * The spinning servos on our turret, one or both of them (see USE_SERVO_1 under Turret). The programs only use them after
-         * "Turret Servo Check" has set them up. It also finds out if one is REVERSED: more power has to turn the turret left.
+         * The spinning servos of our turret. Only one of them has a gear on (see USE_SERVO_1 under Turret). The programs only use it after
+         * "Turret Tune" has set it up. That also finds out if it's REVERSED: more power has to turn the turret left.
          */
         public static String TURRET_SPIN_1 = "Turret1";
         public static boolean TURRET_SPIN_1_REVERSED = false;
@@ -124,8 +124,8 @@ public final class Settings {
         public static double TOP_SPEED_FORWARD = 65.5;  // inches per second
         public static double TOP_SPEED_SIDEWAYS = 46.1; // inches per second
         public static double TOP_SPEED_TURN = 5.0;      // radians per second. Worked out from the 65.5, not measured
-        /** The least power that gets the robot moving at all. GUESS. "6 Drive Check" measures it. */
-        public static double START_POWER = 0.07;
+        /** The power it takes to keep the robot moving very slowly. In 1 Motor Check (Dec 29) a motor needed 0.3 to get going and 0.2 to keep going. "6 Drive Check" measures it. */
+        public static double START_POWER = 0.2;
 
         /** True: the right stick drives and the left stick turns. False: the left stick drives and the right stick turns. */
         public static boolean RIGHT_STICK_DRIVES = true;
@@ -188,14 +188,14 @@ public final class Settings {
     /** The front intake. */
     public static class Intake {
         public static double IN_POWER = 0.85;
-        public static double OUT_POWER = -0.85;
-        /** Pushing out always empties the robot, so after this many seconds of it the count goes to 0. A shorter tap doesn't count. */
-        public static double PUSH_OUT_SECONDS = 0.12;
+        public static double OUT_POWER = -1.0;
+        /** Pushing out always empties the robot, so after this many seconds of it the count goes to 0. A short tap in TeleOp lasts this long too. */
+        public static double PUSH_OUT_SECONDS = 0.5;
         /** If we only felt ball four's bump, keep pulling until it's past the intake wheels, but never longer than this. */
         public static double FINISH_SECONDS = 0.4;
         /** After that: how long and how hard to push extras back out. */
-        public static double SPIT_SECONDS = 0.35;
-        public static double SPIT_POWER = -0.5;
+        public static double SPIT_SECONDS = 0.2;
+        public static double SPIT_POWER = -1.0;
         /** Stuck: this many amps for this long. It pulls 1 with no ball, up to 4.8 with three, and 6 with four, but at four it stops first. */
         public static double JAM_AMPS = 6;
         public static double JAM_SECONDS = 1.0;
@@ -208,13 +208,15 @@ public final class Settings {
         /**
          * The rollers have gaps where nothing touches a ball, and the last balls can stop there. So if we should still have one and
          * nothing comes out for BACK_UP_AFTER seconds, the transfer runs backward for BACK_UP_SECONDS and then pushes again. At most
-         * BACK_UP_TRIES times, and 0 turns it off. GUESS. "Feed Study" finds out what works.
+         * BACK_UP_TRIES times, and 0 turns it off. Every try backs up twice as long as the one before. On the real robot (Dec 29) 0.1
+         * was enough for a motor that stood still. One that runs forward needs 0.09 only to stop, and then 0.15 did nothing and 0.3 worked.
          */
-        public static double BACK_UP_AFTER = 0.8;
+        public static double BACK_UP_AFTER = 0.35;
         public static double BACK_UP_SECONDS = 0.2;
-        public static int BACK_UP_TRIES = 2;
-        /** The intake is much faster, so it only runs backward this long, or not at all. */
-        public static double BACK_UP_INTAKE_SECONDS = 0;
+        public static int BACK_UP_TRIES = 3;
+        /** The intake runs backward too, but only this long, because it's much faster. If there's only one ball left, not the first
+         * time. Longer than 0.2 and a ball can fall out the front. 0 is never. GUESS. */
+        public static double BACK_UP_INTAKE_SECONDS = 0.2;
         /**
          * Makes the balls go into the wheel at the same speed on a full battery and a tired one. 0 turns it off, and then FEED_POWER
          * is used. For example 10.5: it gives the motor 10.5 volts, so 81% power at 13 volts and 91% at 11.5. It has to be less than
@@ -241,19 +243,20 @@ public final class Settings {
         /** How long to keep feeding with no shot noticed before we decide the robot is empty. It waits twice this long if we
          * should have some and haven't felt one go yet. */
         public static double EMPTY_SECONDS = 0.9;
+        /** The same, when we felt every ball go that we had. */
+        public static double EMPTY_SECONDS_SURE = 0.4;
         /** The same, when the shooter's encoder is dead and we can't notice shots at all. Long enough for four balls. */
         public static double EMPTY_SECONDS_BLIND = 2.5;
         /**
-         * True: once the first ball goes, the intake and the transfer both push at full power until all of them are out. On the real
-         * robot (Dec 29) that shot all four in one burst. The balls push each other across the gaps between the rollers.
-         * False: the intake waits a moment before it helps, and in some modes the transfer stops after every ball until the wheel is
-         * back at full speed. Balls got stuck in the gaps that way.
-         * (The intake turns while there are still four on board, so don't shoot with a ball right in front of it. Rule G407.)
+         * True: once it starts shooting, it doesn't stop until all of them are out. The transfer sends the first ball alone, and then
+         * the intake pushes the others up behind it. On the real robot (Dec 29) four balls took about 0.4 seconds.
+         * False: in some modes the transfer stops after every ball until the wheel is back at full speed, and it waits when the hive
+         * tips. Balls can stay behind in the gaps between the rollers that way.
          */
-        public static boolean FULL_PUSH = false;
-        /** With FULL_PUSH off, the intake waits this long before it helps. With four on board it waits for the first shot, or three
-         * times as long. */
-        public static double INTAKE_WAIT_SECONDS = 0.35;
+        public static boolean FULL_PUSH = true;
+        /** With four on board, the intake helps as soon as we feel the first ball go, so it can't pull in a fifth. If we don't feel it, it
+         * waits this long. (On the real robot the first ball goes after 0.15 seconds.) */
+        public static double INTAKE_WAIT_SECONDS = 0.6;
     }
 
     /** The servo gate between the transfer and the wheel. No ball gets to the wheel while it's closed. */
@@ -296,6 +299,16 @@ public final class Settings {
         public static double WARM_FRACTION = 0.7;
         /** Shoot this much harder (0.01 is 1% faster) when every shot is short. Gamepad 2: Y adds 1%, A takes 1% off. */
         public static double SPEED_TRIM = 0;
+        /**
+         * The intake pushes balls 2, 3 and 4 up right behind each other, and the wheel can't get all its speed back in between. We only
+         * feel that when it's too late. So it gets this many volts extra ahead of time: from BURST_FROM seconds after the intake
+         * starts to push, for BURST_FOR seconds. (With less than four, it starts when we feel the first one.) 0 turns it off, and more
+         * than 1.5 makes the wheel too fast when a ball is late.
+         * GUESS. On the pretend robot 96 of 100 balls go in with it, and 86 without. Film real bursts to find out.
+         */
+        public static double BURST_VOLTS = 1.5;
+        public static double BURST_FROM = 0.2;
+        public static double BURST_FOR = 0.3;
         /** The back roller's speed compared with the main wheel. */
         public static double BACK_ROLLER_RATIO = 1.0;
 
@@ -325,22 +338,22 @@ public final class Settings {
      */
     public static class Turret {
         /**
-         * False until "Turret Servo Check" has set up our two spinning servos. Until then nothing turns them. Set it to false to
+         * False until "Turret Tune" has set up our spinning servo. Until then nothing turns them. Set it to false to
          * go back to a turret that never moves.
          */
         public static boolean SERVOS_CHECKED = false;
         /**
-         * Which of the two servos turn the turret. The one that's false never gets told anything, so take its gear off, or the other
-         * one has to drag it along. "Turret Servo Check" sets these: it's the servo you do SET UP with.
+         * Which servo turns the turret. The one that's false never gets a signal. Since Dec 29 only Turret2 has a gear on. If that one
+         * breaks, move the gear and the position wire to Turret1, make the first line true and the second one false, and run "Turret Tune".
          */
-        public static boolean USE_SERVO_1 = true;
+        public static boolean USE_SERVO_1 = false;
         public static boolean USE_SERVO_2 = true;
         /**
          * The ANALOG sockets where the servos' position wires are: 0 to 3 on the Control Hub, 4 to 7 for 0 to 3 on the Expansion Hub.
          * It uses both wires, and carries on with one if the other one comes loose. -1 if there's no backup wire, like with one servo.
          */
         public static double WIRE_SOCKET = 0;
-        public static double BACKUP_SOCKET = 1;
+        public static double BACKUP_SOCKET = -1;
         /** The volts of each wire when the turret faces the front, and the least and the most it ever says. */
         public static double WIRE_FRONT = 1.65;
         public static double WIRE_LOW = 0;
@@ -352,21 +365,28 @@ public final class Settings {
         public static boolean WIRE_CLIMBS_LEFT = false;
         public static boolean BACKUP_CLIMBS_LEFT = false;
         /** How far the servos may turn it. From the front, the cable reaches the chain after about 180 degrees to the left and 90 to the right. */
-        public static double SERVO_RIGHT_END = -80;
+        public static double SERVO_RIGHT_END = -75;
         public static double SERVO_LEFT_END = 165;
-        /** The least power that moves it, and the turret's speed at full power, in degrees per second. */
-        public static double SERVO_LEAST_POWER = 0.10;
-        public static double SERVO_TOP_SPEED = 230;
+        /** The least power that keeps it moving, and the power it takes to get it going. "Turret Tune" measures all of these. */
+        public static double SERVO_LEAST_POWER = 0.05;
+        public static double SERVO_START_POWER = 0.12;
+        /**
+         * Degrees per second for full power, if it kept getting faster the way it does at small powers. The real one doesn't: it was at
+         * its fastest, 267, with half power. So this number is bigger than that.
+         */
+        public static double SERVO_TOP_SPEED = 560;
         /** How many seconds late the servos are. */
-        public static double SERVO_LATE_SECONDS = 0.06;
+        public static double SERVO_LATE_SECONDS = 0.12;
         /** Each degree off adds this many degrees per second. Too high and it wiggles, too low and it's slow. */
-        public static double SERVO_PULL = 10;
-        /** The most power we ever use. If a hub freezes, the servos keep turning for a moment, so start low. */
-        public static double SERVO_MOST_POWER = 0.4;
+        public static double SERVO_PULL = 12;
+        /** How quickly it can stop, in degrees per second, every second. "Turret Tune" measures it. Too high and it swings past. */
+        public static double SERVO_BRAKING = 2500;
+        /** The most power we ever use. More doesn't make it faster. */
+        public static double SERVO_MOST_POWER = 0.5;
 
         /**
-         * Only for our two spinning servos. False: they get no power, so you can push the turret around by hand. True: from PLAY on
-         * they get told to stand still, so they push back. If the turret creeps when this is true, turn it off again.
+         * Only for our spinning servo. False: it gets no signal, so you can push the turret around by hand. True: from PLAY on
+         * it gets told to stand still, so it pushes back. If the turret creeps when this is true, turn it off again.
          */
         public static boolean HOLD_TURRET_STILL = false;
         /**
@@ -403,17 +423,17 @@ public final class Settings {
     /** Counting balls by feeling the wheels slow down. "3 Count Shots" and "4 Count Intake" find these. */
     public static class Counting {
         public static int FULL = 4;
-        /** The smallest bite one ball takes out of the wheel's speed. A bit too low is fine, too high misses balls. GUESS.
-         * "3 Count Shots" measures it. */
-        public static double RPM_PER_BALL = 100;
+        /** The bite one ball takes out of the wheel's speed. A bit too low is fine, too high misses balls. From the real robot, Dec 29:
+         * 137 to 230. "3 Count Shots" measures it. */
+        public static double RPM_PER_BALL = 145;
         /** The wheel speed we measured that at. A ball takes a bigger bite out of a faster wheel, so at other speeds the robot
          * works it out from this. */
-        public static double AT_RPM = 2540;
+        public static double AT_RPM = 3000;
         /** Count a ball when this much of a bite is missing. Lower catches more, higher ignores more noise. */
         public static double BITE_TO_COUNT = 0.60;
-        /** Less than this many RPM missing is never a ball. The real wheel wobbles by up to 47 with no ball near it (Dec 29). With a
+        /** Less than this many RPM missing is never a ball. The real wheel wobbles by up to 76 with no ball near it (Dec 29). With a
          * lower number the robot counts balls that aren't there, and stops feeding before the first one is out. */
-        public static double SMALLEST_DIP = 75;
+        public static double SMALLEST_DIP = 85;
         /** Forgives small leftover errors this slowly. See ShotCounter.java. */
         public static double FORGIVE_SECONDS = 0.30;
 

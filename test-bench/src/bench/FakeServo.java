@@ -9,7 +9,7 @@ import com.qualcomm.robotcore.hardware.ServoController;
  * a position that got lost on a quiet hub still counts as sent.
  */
 public final class FakeServo implements Servo, World.Thing {
-    public final String name; private final FakeHub hub;
+    public final String name; final FakeHub hub;
     /** How far it goes in a second, 0 to 1 being the whole way. 2 means half the way takes 0.25 s. */ public double speed = 2;
     /** Where it really is right now. */ public double at;
     /** Where it's going. NaN while it's limp. */ public double goal = Double.NaN;
@@ -18,7 +18,7 @@ public final class FakeServo implements Servo, World.Thing {
     private double known = Double.NaN, knownAt = -1;
     private Direction direction = Direction.FORWARD;
 
-    public FakeServo(FakeHub hub, String name, double at) { this.hub = hub; this.name = name; this.at = at; hub.world.things.add(this); }
+    public FakeServo(FakeHub hub, String name, double at) { this.hub = hub; this.name = name; this.at = at; hub.world.things.add(this); hub.signals.add(() -> !Double.isNaN(goal)); }
 
     @Override public void step(double dt) {
         if (hub.failsafe()) goLimp();
@@ -39,7 +39,7 @@ public final class FakeServo implements Servo, World.Thing {
     @Override public void setDirection(Direction d) { direction = d; }
     @Override public Direction getDirection() { return direction; }
     @Override public void scaleRange(double min, double max) { }
-    @Override public ServoController getController() { return null; }
+    @Override public ServoController getController() { return hub.servoController; }
     @Override public int getPortNumber() { return 0; }
     @Override public Manufacturer getManufacturer() { return Manufacturer.Lynx; }
     @Override public String getDeviceName() { return "Pretend servo"; }

@@ -3,7 +3,6 @@ package org.firstinspires.ftc.teamcode.robot;
 import com.qualcomm.robotcore.hardware.CRServo;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.HardwareMap;
-import com.qualcomm.robotcore.hardware.PwmControl;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.teamcode.Settings;
@@ -13,14 +12,14 @@ import org.firstinspires.ftc.teamcode.aim.TurretPower;
 import java.util.List;
 
 /**
- * The spinning servos that turn our turret, one or two of them, and the position wires that say where they are.
+ * The spinning servo that turns our turret (it can be two), and the position wires that say where it is.
  *
  *   look()     reads both wires. TurretAngle turns the volts into degrees. One wire is enough, the other one is the backup.
  *   turnTo()   goes to an angle and stays there. TurretPower picks the power, and both servos always get the same one, so
  *              they can't fight.
  *
  * It switches itself off when it isn't sure where the turret points, or when it pushes and the turret doesn't go that way. Then the
- * whole robot turns to aim. "Turret Servo Check" sets all of this up.
+ * whole robot turns to aim. "Turret Tune" sets all of this up.
  */
 public final class TurretServos {
     // Telling a servo something takes about 2 ms, so only do it when the power really changed.
@@ -29,8 +28,8 @@ public final class TurretServos {
     /** The turret's angle goes into a file every time it turned this far, so we still know it after a battery swap. */
     private static final double SAVE_DEGREES = 20;
     private static final String FILE = "turret-angle.txt";
-    /** After a battery swap we only believe the file if the turret was this close to the front. Somebody could have turned it by hand. */
-    private static final double BELIEVE_DEGREES = 45;
+    /** Older than this, and somebody could have turned the turret by hand since then. From Auto to TeleOp takes less. */
+    private static final double NEW_MILLIS = 20000;
     /** Pushing one way and turning the other way for this long means something is backward. */
     private static final double WRONG_WAY_SECONDS = 0.25;
     private static final double WRONG_WAY_SPEED = 25;
@@ -49,7 +48,10 @@ public final class TurretServos {
     private final ElapsedTime sincePushed = new ElapsedTime();
     private double lastLook;
     private double lastHeard;           // when a wire last said something
-    private double heardPower, heardDegrees;        // the servos' power at that time, and where the turret was
+    private double leastSent, mostSent;             // the farthest right and left power we sent since then
+    private double heardDegrees, heardRate;         // where the turret was then, and how fast it was turning
+    private final double[] lastVolts = {Double.NaN, Double.NaN};        // the last time each wire said more than 0
+    private double firstVolts = Double.NaN;         // the first thing a wire said after its hub was quiet
     private boolean quiet;              // both wires say nothing: their hub doesn't answer, or the plug fell out
     private boolean everyHub = true;    // false while one of the hubs doesn't answer. Its servo keeps doing the last thing it heard
     private double guess = Double.NaN, guessRate;   // where the turret should be by now, going by the power. For when the wires can't tell us
@@ -57,8 +59,11 @@ public final class TurretServos {
     private boolean hasMoved;           // since this program started. Before that, a hand may turn it
     private boolean awake;              // the servos are getting a signal
     private double power;
+    private boolean savedIsNew;         // the last program saw the turret just a moment ago
     private double savedDegrees = Double.NaN;
-    private double wrongWaySince = -1;
+    private double wrongWaySince = -1, wrongWaySpeed;
+    private boolean wasStuck;
+    private double stuckDegrees = 999;      // where it was the last time it got stuck
     private String quit = "";           // why it switched itself off. Blank if it didn't
     private int returnsSeen = Motor.getHubReturns();
 
@@ -66,6 +71,8 @@ public final class TurretServos {
         servos[0] = find(hardwareMap, Settings.Turret.USE_SERVO_1 ? Settings.Names.TURRET_SPIN_1 : "", Settings.Names.TURRET_SPIN_1_REVERSED, problems);
         servos[1] = find(hardwareMap, Settings.Turret.USE_SERVO_2 ? Settings.Names.TURRET_SPIN_2 : "", Settings.Names.TURRET_SPIN_2_REVERSED, problems);
         copySettings();
+        for (CRServo servo : servos) ServoPower.turnOn(hardwareMap, servo);         // so the position wires work before anything moves
+        clock.reset();
     }
 
     private static CRServo find(HardwareMap hardwareMap, String name, boolean reversed, List<String> problems) {
@@ -92,11 +99,14 @@ public final class TurretServos {
         finder.one.climbsLeft = Settings.Turret.WIRE_CLIMBS_LEFT;
         finder.two.climbsLeft = Settings.Turret.BACKUP_CLIMBS_LEFT;
         finder.hasTwo = Settings.Turret.BACKUP_SOCKET >= 0;
+        finder.ownRight = Settings.Turret.SERVO_RIGHT_END;
+        finder.ownLeft = Settings.Turret.SERVO_LEFT_END;
         TurretPower.LEAST_POWER = Settings.Turret.SERVO_LEAST_POWER;
         TurretPower.SPEED_AT_FULL_POWER = Settings.Turret.SERVO_TOP_SPEED;
         TurretPower.LATE = Settings.Turret.SERVO_LATE_SECONDS;
         TurretPower.MOST_POWER = Settings.Turret.SERVO_MOST_POWER;
         TurretPower.PULL = Settings.Turret.SERVO_PULL;
+        TurretPower.BRAKING = Settings.Turret.SERVO_BRAKING;
     }
 
     // ------------------------------------------------------------------ where is it?
@@ -107,7 +117,8 @@ public final class TurretServos {
      * @param hubsAnswer  false while one of the hubs doesn't answer
      */
     public void look(double[] volts, double secondsOld, boolean hubsAnswer) {
-        double one = read(volts, Settings.Turret.WIRE_SOCKET), two = read(volts, Settings.Turret.BACKUP_SOCKET);
+        if (clock.seconds() < ServoPower.START_SECONDS) return;         // the servos just got power, so their wires don't tell the truth yet
+        double one = orReallyZero(0, read(volts, Settings.Turret.WIRE_SOCKET)), two = orReallyZero(1, read(volts, Settings.Turret.BACKUP_SOCKET));
         double time = clock.seconds() - secondsOld;
         double dt = Math.min(0.1, time - lastLook);
         lastLook = time;
@@ -116,31 +127,42 @@ public final class TurretServos {
         guess += guessRate * dt;
         boolean heard = one > TurretAngle.UNPLUGGED || two > TurretAngle.UNPLUGGED;
         quiet = started && time - lastHeard > QUIET_SECONDS;
-        if (quiet && !heard) return;
+        if (quiet && !heard) {
+            firstVolts = Double.NaN;
+            return;
+        }
         if (!started) {
-            MatchMemory.turretFromFile |= Double.isNaN(MatchMemory.turretDegrees);
-            if (MatchMemory.turretFromFile) MatchMemory.turretDegrees = fromFile();
+            savedIsNew = System.currentTimeMillis() - MatchMemory.turretSeenMillis < NEW_MILLIS;
+            if (Double.isNaN(MatchMemory.turretDegrees)) MatchMemory.turretDegrees = fromFile();
         }
         if (!started || !hasMoved && !finder.isGood()) {
             started = true;
-            finder.start(time, one, two, MatchMemory.turretDegrees);
+            TurretAngle.SAVED_FITS = savedIsNew ? 15 : 25;          // the file is a bit old, the memory isn't
+            finder.start(time, one, two, MatchMemory.turretDegrees, savedIsNew);
         } else if (quiet) {
-            // The servos kept doing the last thing they heard, or they stopped. So it's somewhere between here and there.
-            finder.afterSilence(time, one, two, heardDegrees, heardDegrees + speedAt(heardPower) * (time - lastHeard));
+            // Right where 3.3 volts turns into 0 one reading can be nonsense. So wait until two in a row say the same.
+            double says = one > TurretAngle.UNPLUGGED ? one : two;
+            boolean fits = Math.abs(says - firstVolts) < 0.6;
+            firstVolts = says;
+            if (!fits) return;
+            // The servos did one of the things we sent since then, or they stopped. So it's somewhere between these two.
+            double most = 1.25 * speedAt(Settings.Turret.SERVO_MOST_POWER) * (time - lastHeard);
+            finder.afterSilence(time, one, two, heardDegrees - (leastSent < 0 || heardRate < -20 ? most : 0), heardDegrees + (mostSent > 0 || heardRate > 20 ? most : 0));
             quiet = false;
         } else {
             finder.look(time, one, two);
         }
         if (heard) {
             lastHeard = time;
-            heardPower = power;
+            leastSent = Math.min(0, power);
+            mostSent = Math.max(0, power);
         }
         if (isSure()) {
             if (heard) {
                 guess = heardDegrees = finder.getAngle();
-                guessRate = finder.getRate();
+                guessRate = heardRate = finder.getRate();
             }
-            MatchMemory.turretFromFile = false;
+            MatchMemory.turretSeenMillis = System.currentTimeMillis();
             MatchMemory.turretDegrees = getDegrees();
             if (!(Math.abs(getDegrees() - savedDegrees) < SAVE_DEGREES)) saveAngle();
         }
@@ -151,9 +173,20 @@ public final class TurretServos {
         return i < 0 || i >= volts.length ? Double.NaN : volts[i];
     }
 
+    /**
+     * A wire that fell out says 0 volts. But a good one says 0 too, right where 3.3 volts turns into 0, and the turret may stand still there.
+     * It was close to that place a moment ago? Then it's a good one.
+     */
+    private double orReallyZero(int wire, double volts) {
+        boolean zero = volts >= 0 && volts <= TurretAngle.UNPLUGGED;
+        if (zero && (lastVolts[wire] < 0.1 || lastVolts[wire] > 3.2)) return TurretAngle.UNPLUGGED + 0.001;
+        if (volts > TurretAngle.UNPLUGGED) lastVolts[wire] = volts;
+        return volts;
+    }
+
     private static double fromFile() {
         double[] saved = SmallFile.load(FILE, 1);
-        return saved == null || Math.abs(saved[0]) > BELIEVE_DEGREES ? Double.NaN : saved[0];
+        return saved == null ? Double.NaN : saved[0];
     }
 
     /** It takes no time, because the writing happens in the background. */
@@ -165,7 +198,7 @@ public final class TurretServos {
 
     /** From the front. Left is +. */
     public double getDegrees() {
-        return isSure() || Double.isNaN(guess) ? finder.getAngle() : guess;
+        return !quiet && finder.isSure() || Double.isNaN(guess) ? finder.getAngle() : guess;     // the wires still know it after the servo quit
     }
 
     public double getDegreesPerSecond() {
@@ -187,6 +220,10 @@ public final class TurretServos {
         return isSure() && !pusher.isStuck();
     }
 
+    public boolean isStuck() {
+        return pusher.isStuck();
+    }
+
     /** What's wrong, for the Driver Station. Blank if nothing is. */
     public String getProblem() {
         if (!quit.isEmpty()) return quit + " The whole robot turns to aim. Press STOP, point the turret to the front, and start again.";
@@ -204,19 +241,34 @@ public final class TurretServos {
         // It was off for a while, or the other servo doesn't listen right now and holds this one back.
         if (seconds > 0.5 || !everyHub && pusher.isStuck()) pusher.reset();
         if (!canTurn()) {
+            // Twice in a row without getting anywhere: then the wire sticks, and every try would turn it farther than we know.
+            if (pusher.isStuck() && !wasStuck) {
+                if (Math.abs(getDegrees() - stuckDegrees) < 5) quit = "The turret got a push twice and didn't turn.";
+                stuckDegrees = getDegrees();
+            }
+            wasStuck = pusher.isStuck();
             setPower(0);
             return;
         }
+        wasStuck = false;
         double right = Settings.Turret.SERVO_RIGHT_END, left = Settings.Turret.SERVO_LEFT_END;
         double push = pusher.get(degrees, degreesPerSecond, getDegrees(), getDegreesPerSecond(), right, left, seconds);
-        push = Math.min(push, powerFor((left + ROOM - getDegrees()) / FROZEN_SECONDS));
-        push = Math.max(push, -powerFor((getDegrees() - right + ROOM) / FROZEN_SECONDS));
+        // Standing still it needs a bit more to get going, or it would never get close to an end.
+        double most = Math.abs(getDegreesPerSecond()) < 8 ? Settings.Turret.SERVO_START_POWER + 0.02 : 0;
+        double soon = getDegrees() + getDegreesPerSecond() * Settings.Turret.SERVO_LATE_SECONDS;       // it's still doing what we said a moment ago
+        push = Math.min(push, Math.max(most, powerFor((left + ROOM - Math.max(soon, getDegrees())) / FROZEN_SECONDS)));
+        push = Math.max(push, -Math.max(most, powerFor((Math.min(soon, getDegrees()) - right + ROOM) / FROZEN_SECONDS)));
+        pusher.reallySent(push);
+        if (push * power <= 0) wrongWaySince = -1;          // it just got told to turn around, and that takes a moment
         setPower(push);
         // Is it going the wrong way? It may still be rolling from before, but not for long.
         boolean wrongWay = power * getDegreesPerSecond() < 0 && Math.abs(getDegreesPerSecond()) > WRONG_WAY_SPEED;
         if (!wrongWay || !everyHub) wrongWaySince = -1;
-        else if (wrongWaySince < 0) wrongWaySince = clock.seconds();
-        else if (clock.seconds() - wrongWaySince > WRONG_WAY_SECONDS) quit = "The turret turned the wrong way. Run Turret Servo Check again.";
+        else if (wrongWaySince < 0 || Math.abs(getDegreesPerSecond()) < 0.75 * wrongWaySpeed) {
+            wrongWaySince = clock.seconds();            // it's getting slower, so it only rolls on from before
+            wrongWaySpeed = Math.abs(getDegreesPerSecond());
+        }
+        else if (clock.seconds() - wrongWaySince > WRONG_WAY_SECONDS) quit = "The turret turned the wrong way. Run Turret Tune again.";
     }
 
     /** The power that turns it this fast, in degrees per second. */
@@ -246,6 +298,8 @@ public final class TurretServos {
         // While a hub was gone it missed what we said. The SDK skips the same power again, so say something else first.
         if (hubWasGone) for (CRServo servo : servos) if (servo != null) servo.setPower(newPower + (newPower > 0 ? -0.001 : 0.001));
         returnsSeen = Motor.getHubReturns();
+        leastSent = Math.min(leastSent, newPower);
+        mostSent = Math.max(mostSent, newPower);
         for (CRServo servo : servos) if (servo != null) servo.setPower(newPower);
         awake = true;
         if (newPower != 0) hasMoved = true;
@@ -255,16 +309,5 @@ public final class TurretServos {
 
     public double getPower() {
         return power;
-    }
-
-    /** No signal at all, so a hand can turn the turret. */
-    public void goLimp() {
-        if (!awake) return;
-        awake = false;
-        power = 0;
-        for (CRServo servo : servos) {
-            if (servo instanceof PwmControl) ((PwmControl) servo).setPwmDisable();
-            else if (servo != null) servo.setPower(0);
-        }
     }
 }

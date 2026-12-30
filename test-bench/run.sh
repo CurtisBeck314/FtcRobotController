@@ -1,6 +1,6 @@
 #!/bin/bash
 # Tests everything on the pretend robot. Takes about two minutes. Every line should say PASS.
-# Everything runs three times: with the turret standing still, with our two servos turning it ("turret servos"), and as if it had a
+# Everything runs three times: with the turret standing still, with our servo turning it ("turret servos"), and as if it had a
 # motor ("turret").
 cd "$(dirname "$0")"; OUT=$(mktemp -d)
 ./build.sh || { echo "FAIL  It doesn't compile"; exit 1; }
@@ -11,6 +11,7 @@ for turret in no servos yes; do
 done
 running; (./java.sh tests.Restart save $OUT/measured.txt; ./java.sh tests.Restart load $OUT/measured.txt) > $OUT/tele-restart 2>&1 &
 running; ./java.sh tests.Taps > $OUT/tele-taps 2>&1 &
+for from in 0 6 12 18; do running; ./java.sh tests.Tune $from $((from + 6)) > $OUT/tele-tune$from 2>&1 & done
 running; ./java.sh tests.Trig > $OUT/tele-trig 2>&1 &
 for side in red blue; do for plan in 0 1 2 3 4; do for when in first second; do
   running; ./java.sh tests.Try $side $plan $when > $OUT/auto-$side-$plan-$when 2>&1 &

@@ -88,7 +88,7 @@ public class CountShots extends OpMode {
         robot.look();
         if (gamepad1.bWasPressed()) goTo(Step.WAIT);
         boolean aPressed = gamepad1.aWasPressed() && !gamepad1.start;      // START + A is for connecting a gamepad
-        robot.setFeedSoon(step != Step.WAIT);       // so the trigger is already open when we start feeding
+        robot.setFeedSoon(step == Step.SHOOT || step == Step.SPIN_UP && inStep.seconds() > 3);       // so the trigger is already open when we start feeding
 
         switch (step) {
             case WAIT:
@@ -101,18 +101,19 @@ public class CountShots extends OpMode {
                 if (aPressed) {
                     robot.askIntake(Intake.Ask.OFF);
                     robot.balls.setOnBoard(loaded);
+                    telemetry.speak("Shooting in three seconds. Stand clear.");
                     goTo(Step.SPIN_UP);
                 }
                 break;
 
             case SPIN_UP:
-                robot.spin(shotAt);
+                robot.spin(inStep.seconds() > 3 ? shotAt : 0);     // time to step back
                 if (!robot.now.wheelReady) sinceNotReady.reset();
                 if (sinceNotReady.seconds() > 0.7) {
                     loops = 0;
                     shotsBefore = robot.balls.getShots();
                     goTo(Step.SHOOT);
-                } else if (inStep.seconds() > 6) {
+                } else if (inStep.seconds() > 9) {
                     result = "The wheel never got up to speed. Run 2 Shooter Tuner.";
                     goTo(Step.WAIT);
                 }

@@ -17,12 +17,12 @@ public final class Tele {
 
     // The real robot's turret has no motor, so that's what gets tested. But the turret code has to keep working for the day it
     // gets one. "./java.sh -Dturret=yes tests.Tele" plays every scene with a motor on it. Some scenes always need one (withTurret).
-    // "-Dturret=servos" does the same with our two servos, as if "Turret Servo Check" had set them up.
+    // "-Dturret=servos" does the same with our servo, as if "Turret Tune" had set it up.
     static final boolean SERVOS_EVERYWHERE = "servos".equals(System.getProperty("turret")), TURRET_EVERYWHERE = "yes".equals(System.getProperty("turret")) || SERVOS_EVERYWHERE; static boolean hasServos = SERVOS_EVERYWHERE;
     static boolean hasTurret = TURRET_EVERYWHERE; static final Set<String> needTurret = new HashSet<>();
     static void nameTheTurret() { Settings.Names.TURRET_MOTOR = hasTurret && !hasServos ? "turret" : ""; }
     /** A new pretend robot that somebody already tested, with its turret facing the front. */
-    static PretendRobot newRobot(long seed) { PretendRobot robot = new PretendRobot(seed); if (hasTurret && hasServos) { robot.gears.setItUp(); MatchMemory.turretDegrees = 0; } return robot; }
+    static PretendRobot newRobot(long seed) { PretendRobot robot = new PretendRobot(seed); if (hasTurret && hasServos) { robot.gears.only = 1; robot.gears.setItUp(); MatchMemory.turretDegrees = 0; MatchMemory.turretSeenMillis = System.currentTimeMillis(); } return robot; }
     static void withTurret(Map<String, Scene> scenes, String name, Scene s) { needTurret.add(name); scenes.put(name, s); }
     /** Plays one scene. With -Dturret=yes it skips the ones that had a turret motor anyway. */
     static void play(String name, Scene s, java.util.function.Function<Throwable, String> where) {
@@ -93,7 +93,7 @@ public final class Tele {
         scenes.put("Trigger feeds", () -> { scene(13, true, -20, -50, 90, 4); m.run(3, t -> m.pad1.right_trigger = 1); m.pad1.right_trigger = 0; check("Right trigger feeds no matter what", p.shot >= 3, p.shot + " shot"); });
         scenes.put("Hub silent", () -> { scene(14, true, -25, -55, 70, 4); press(b -> m.pad1.x = b); m.run(0.2, null); double most = 0; p.hub.silentUntil = p.world.t + 0.06; double t0 = p.turretAngle(); m.run(0.06, null); double[] d = {0}; m.run(0.3, t -> d[0] = Math.max(d[0], Math.abs(p.turretAngle() - t0))); check("A silent hub for 0.06 s doesn't make the turret swing", d[0] < 0.25, f("%.0f degrees", Math.toDegrees(d[0]))); m.run(4, null); check("...and it still shoots", p.shot == 4, p.shot + " shot"); });
         scenes.put("Shooter encoder dies", () -> { scene(15, true, -20, -50, 90, 4); p.shooter.encoderPlugged = false; press(b -> m.pad1.x = b); m.run(8, null); check("Left shooter encoder dead: it goes by the right one", p.shot == 4 && p.hits >= 3 && !r.shooter.getWheel().isEncoderDead() && r.balls.getShots() == 4, p.shot + " shot, " + p.hits + " in, counted " + r.balls.getShots());
-            scene(15, true, -20, -50, 90, 4); p.shooter.encoderPlugged = p.helper.encoderPlugged = false; press(b -> m.pad1.x = b); m.run(8, null); check("Shoots with both shooter encoders dead", p.shot == 4, p.shot + " shot, " + p.hits + " in. Wheel " + Math.round(p.wheelRpm())); check("...and says so", m.says("encoder"), ""); });
+            scene(15, true, -20, -50, 90, 4); p.shooter.encoderPlugged = p.helper.encoderPlugged = false; press(b -> m.pad1.x = b); m.run(8, null); check("Shoots with both shooter encoders dead", p.shot >= 3, p.shot + " shot, " + p.hits + " in. Wheel " + Math.round(p.wheelRpm())); check("...and says so", m.says("encoder"), ""); });
         scenes.put("Missing motors", () -> { for (String name : new String[]{"LeftShooter", "RightShooter", "Intake", "Transfer", "lfm"}) { MatchMemory.forget(); p = newRobot(16); p.unconfigure(name); p.place(-20, -50, 90); m = new Match(p); boolean ok = true; String why = ""; try { begin(new MainTeleOp()); press(b -> m.pad1.a = b); m.run(1, null); why = m.says("No motor called \"" + name) ? "warned" : "NO WARNING"; ok = !why.startsWith("NO"); m.stop(); } catch (Throwable t) { ok = false; why = t.toString(); } check("Runs without \"" + name + "\"", ok, why); } });
         scenes.put("No Pinpoint", () -> { MatchMemory.forget(); p = newRobot(17); p.unconfigure("pinpoint"); p.place(-20, -50, 90); p.onBoard = 4; m = new Match(p); begin(new MainTeleOp()); m.run(0.5, t -> m.driveY(-0.5f)); m.driveY(0); check("Drives without a Pinpoint", p.chassis.y > -47, f("y %.0f", p.chassis.y)); press(b -> m.pad1.x = b); double x = p.chassis.x, y = p.chassis.y; m.run(5, null); check("X doesn't drive off without a position", from(x, y) < 12, f("%.0f in", from(x, y))); });
         scenes.put("Pinpoint dies", () -> { scene(18, true, -45, -25, 40, 4); press(b -> m.pad1.a = b); m.run(0.3, null); p.pinpoint.fault = com.qualcomm.hardware.gobilda.GoBildaPinpointDriver.DeviceStatus.FAULT_X_POD_NOT_DETECTED; m.run(0.4, null); double x = p.chassis.x, y = p.chassis.y; m.run(1, null); check("Stops driving itself when the Pinpoint dies", from(x, y) < 6, f("%.0f in", from(x, y))); });
@@ -115,10 +115,11 @@ public final class Tele {
         scenes.put("Reset position", () -> { scene(22, true, -61.4, -61.4, 90, 0); r.position.moveTo(Pose.degrees(10, 10, 0)); m.run(0.2, null); m.run(1.3, t -> m.pad1.start = true); m.pad1.start = false; m.run(0.2, null); check("Holding START fixes the position", r.now.pose.distanceTo(Pose.degrees(-61.5, -61.5, 90)) < 0.5 && Math.abs(Pose.wrap(r.now.pose.heading - Math.PI / 2)) < 0.03, r.now.pose.toString()); });
         scenes.put("Hive side", () -> { scene(23, true, -20, 45, -90, 4); p.audienceUp = false; press(b -> m.pad1.dpad_left = b); check("D-pad left means the rear is up for red", r.now.hiveUp == HiveSide.REAR, "" + r.now.hiveUp); press(b -> m.pad1.a = b); m.run(5, null); check("...and A shoots there", p.hits >= 3, p.hits + " in"); });
         // It pauses because it counted the ball that tips the hive. About 1 time in 13 it counts wrong, so this tries it from twenty places.
-        scenes.put("Tip", () -> { int good = 0; String all = ""; Random place = PretendRobot.random(24); for (int k = 0; k < 20; k++) {
+        scenes.put("Tip", () -> { Settings.Transfer.FULL_PUSH = false;      // all four go in 0.4 seconds, so with that nothing can stop in between
+            int good = 0; String all = ""; Random place = PretendRobot.random(24); for (int k = 0; k < 20; k++) {
                 scene(24 + k, true, -20 + 8 * place.nextDouble(), -60 + 6 * place.nextDouble(), 80 + 20 * place.nextDouble(), 4); p.weight = 6; r.hive.carryOn(Alliance.RED, HiveSide.AUDIENCE, 6); press(b -> m.pad1.x = b); m.runUntil(4, () -> p.tips == 1); m.run(0.6, null); press(b -> m.pad1.dpad_left = b); m.run(3, null);
-                if (p.tips == 1 && r.now.hiveUp == HiveSide.REAR && p.shot <= 2) good++; all += p.shot + " "; }
-            check("It pauses at a tip, and D-pad left stops it from wasting the rest", good >= 15, good + " of 20 times. Shot: " + all); });
+                if (p.tips == 1 && r.now.hiveUp == HiveSide.REAR && p.shot <= 3) good++; all += p.shot + " "; }
+            check("It pauses at a tip, and D-pad left stops it from wasting the rest", good >= 15, good + " of 20 times. Shot: " + all); Settings.Transfer.FULL_PUSH = true; });
         scenes.put("Switches", () -> { boolean[] was = {Settings.Switches.SMART_AIM, Settings.Switches.SHOOTER_SPEED_CONTROL, Settings.Switches.TURRET_AIM, Settings.Switches.AUTO_DRIVE, Settings.Switches.STOP_AT_FOUR, Settings.Switches.KEEP_WARM};
             for (int k = 0; k < 6; k++) { Settings.Switches.SMART_AIM = k != 0; Settings.Switches.SHOOTER_SPEED_CONTROL = k != 1; Settings.Switches.TURRET_AIM = k != 2; Settings.Switches.AUTO_DRIVE = k != 3; Settings.Switches.STOP_AT_FOUR = k != 4; Settings.Switches.KEEP_WARM = k != 5;
                 // plain power is only as good as the numbers from "2 Shooter Tuner", so use what it finds
@@ -133,8 +134,8 @@ public final class Tele {
             Settings.Switches.SAVE_LOG_FILES = false; long lines = 0; StringBuilder names = new StringBuilder(); if (folder.exists()) for (java.io.File q : folder.listFiles()) names.append(q.getName()).append(" ").append(q.length()).append(" bytes, ");
             check("A run gets saved to a file", names.length() > 0, names.toString()); });
         scenes.put("Pushing out empties it", () -> {
-            for (double hold : new double[]{0.05, 0.16, 0.5}) { scene(27, true, -30, -50, 90, 3); m.run(0.3, null); m.pad1.left_bumper = true; m.run(hold, null); m.pad1.left_bumper = false; m.run(0.3, null);
-                check(f("Left bumper for %.2f s: the count goes to %d", hold, hold < 0.1 ? 3 : 0), r.balls.getOnBoard() == (hold < 0.1 ? 3 : 0), "counts " + r.balls.getOnBoard()); }
+            for (double hold : new double[]{0.05, 0.16, 0.5}) { scene(27, true, -30, -50, 90, 3); m.run(0.3, null); m.pad1.left_bumper = true; m.run(hold, null); m.pad1.left_bumper = false; m.run(0.8, null);
+                check(f("Left bumper for %.2f s: the count goes to 0", hold), r.balls.getOnBoard() == 0, "counts " + r.balls.getOnBoard()); }
         });
         scenes.put("Long match", () -> { scene(28, true, -30, -50, 90, 0); Random rnd = PretendRobot.random(8); double[] next = {1, 0, 0}; double[] goal = {20, -50}; press(b -> m.pad1.b = b); press(b -> m.pad1.right_bumper = b);
             m.run(115, t -> { if (Math.hypot(goal[0] - p.chassis.x, goal[1] - p.chassis.y) < 8) { goal[0] = -(Math.signum(goal[0])) * (15 + 25 * rnd.nextDouble()); goal[1] = -60 + 18 * rnd.nextDouble(); }

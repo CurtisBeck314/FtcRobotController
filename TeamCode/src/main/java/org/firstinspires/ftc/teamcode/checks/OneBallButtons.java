@@ -15,6 +15,6 @@ import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 @TeleOp(name = "One Ball", group = "2 Tests")
 public class OneBallButtons extends OneBall {
     public OneBallButtons() {
-        super(false);
+        super("One Ball", false);
     }
 }

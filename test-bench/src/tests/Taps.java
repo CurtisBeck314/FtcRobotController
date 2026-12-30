@@ -13,9 +13,11 @@ public final class Taps {
     static boolean until(String what, double seconds) { double end = m.time() + seconds; while (m.time() < end && !step().matches(what)) m.run(0.005, null); return step().matches(what); }
     static boolean off() { return p.intake.real() == 0 && p.transfer.real() == 0 && p.shooter.real() == 0 && p.helper.real() == 0; }
     static boolean WEAK = !"no".equals(System.getProperty("weak")), WIRE = !"no".equals(System.getProperty("wire"));
+    /** It feeds like the real one. */
+    static void real(PretendRobot p) { p.gaps = true; p.transferTimes = 5; p.transferGrip = 150; p.transferFrom = 12.5; p.pushesWheel = true; p.weakTrigger = WEAK; p.transfer.encoderPlugged = false; p.lf.encoderPlugged = false; if (WIRE) p.lf.wireFrom = p.transfer; }
     static void begin(long seed) {
         if (m != null) m.stop(); Measured.file = TempFolder.measured(); shooterTuned(); PretendRobot.realNumbers(); MatchMemory.forget(); PretendRobot.layout = 1;
-        p = new PretendRobot(seed); p.gaps = true; p.transferTimes = 5; p.transferGrip = 150; p.transferFrom = 12.5; p.pushesWheel = true; p.weakTrigger = WEAK; p.transfer.encoderPlugged = false; p.lf.encoderPlugged = false; if (WIRE) p.lf.wireFrom = p.transfer; m = new Match(p); p.place(-12.75, -45, 90); m.init(new OneBallButtons(), 0.5, null); m.start();
+        p = new PretendRobot(seed); real(p); m = new Match(p); p.place(-12.75, -45, 90); m.init(new OneBallButtons(), 0.5, null); m.start();
     }
     /** R1, and balls roll in. */
     static void fill(int balls) {

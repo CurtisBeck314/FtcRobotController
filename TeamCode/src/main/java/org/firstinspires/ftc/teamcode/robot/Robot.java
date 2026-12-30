@@ -88,6 +88,7 @@ public final class Robot {
     private boolean tippedNow;
     private boolean noWayIn;                // the smart aim says no ball can go in from here, for example too close
     private boolean feedingBefore;
+    private boolean pushingBefore;          // the intake was pushing balls up to the wheel
     private int shotsBeforeFeed;
     private boolean fullBeforeFeed;
     private final ElapsedTime sinceNotA = new ElapsedTime();
@@ -254,7 +255,8 @@ public final class Robot {
         hubDead = sinceHubsAnswered.seconds() > 0.5;
         if (hubDead) hubsAnswered = true;
         // (The transfer also runs while we're picking up, but then the trigger is closed and nothing gets to the wheel.)
-        boolean feedingLately = sinceFed.seconds() < 0.25;
+        // The trigger stays open a moment after we stop feeding, so one more can still roll into the wheel.
+        boolean feedingLately = sinceFed.seconds() < 0.5;
         if (isFeeding()) sinceFed.reset();
 
         // The shooter goes first, because its math needs even timing. It reads the speed and sets the
@@ -270,14 +272,17 @@ public final class Robot {
         int cameIn = 0;
         if (hubsAnswered) {
             // (A dead hub says 0 for everything, and that would look like shots.)
-            shotNow = shooter.update(shooterDt, now.batteryVolts, feedingLately && !hubDead && !byHand, !byHand);
+            shotNow = shooter.update(shooterDt, now.batteryVolts, feedingLately && !hubDead && !byHand, !byHand || !handTrigger);
             // While we're feeding with the robot parked, balls moving from the intake to the transfer
             // also slow the intake. Those were already counted, unless we thought we were out.
             boolean ourOwn = shooting.isFeeding() && intakeAsk == Intake.Ask.OFF && balls.getOnBoard() > 0;
             // A hub made us wait? Then the last numbers from the intake can't be trusted, and a 0 could look like a ball.
             if (hubDead || dt > 0.1 || shooterDt > dt) intake.hubWasSilent();
             boolean bump = intake.checkForBall(dt, now.batteryVolts) && !ourOwn;
-            transfer.update(!intake.hasNoEncoder());
+            boolean before = transfer.hasBallAtTrigger();
+            transfer.update();
+            // When the transfer turns off, the battery jumps back up. With no encoder on the intake that would look like a ball.
+            if (!before && transfer.hasBallAtTrigger() && intake.hasNoEncoder()) intake.hubWasSilent();
             cameIn = countCheck.check(balls.getOnBoard(), bump, intake, transfer) - balls.getOnBoard();
         }
         // Our turret's position wires can miss a loop. A turret motor's encoder can't, because 0 would look like a place.
@@ -419,11 +424,16 @@ public final class Robot {
 
     /** Aim and shoot. Call every loop while shooting. */
     public void shoot(Shooting.Style style) {
+        shoot(style, true);
+    }
+
+    /** @param mayStart false to get everything ready, but not start to push yet */
+    public void shoot(Shooting.Style style, boolean mayStart) {
         if (now.poseGood) aim(plan);
         else spin(plan.wheelRpm);       // we don't know where the hive is, so leave the turret where it is
-        shooting.update(style, isReadyToShoot(style), plan.confident && now.poseGood, isWorthTrying(),
+        shooting.update(style, mayStart, isReadyToShoot(style), plan.confident && now.poseGood, isWorthTrying(),
                 now.poseGood ? plan.reason : "Position lost. Press Y for the backup shots",
-                shotNow, isOutOfBalls(), ballInNow, tippedNow && pauseForTip);
+                shotNow, isOutOfBalls(), ballInNow, tippedNow && pauseForTip, isPointed());
     }
 
     /** Get ready for a shot with fixed numbers instead of the aim. {wheel RPM, turret degrees, hood position} */
@@ -438,8 +448,8 @@ public final class Robot {
         aimFixed(shot);
         // If the turret can't turn that far (or at all), the driver has to turn the robot for the corner shots, so trust them.
         boolean aimed = turret.isAsCloseAsItGets();
-        shooting.update(Shooting.Style.ALWAYS, shooter.isReady() && aimed, true, aimed, "",
-                shotNow, isOutOfBalls(), ballInNow, false);
+        shooting.update(Shooting.Style.ALWAYS, true, shooter.isReady() && aimed, true, aimed, "",
+                shotNow, isOutOfBalls(), ballInNow, false, aimed);
     }
 
     public void stopShooting() {
@@ -490,11 +500,15 @@ public final class Robot {
      * nearly there. X gives up waiting for perfect after a while, but it never shoots at nothing.
      */
     private boolean isWorthTrying() {
-        double turretOff = Math.abs(turret.getTarget() - turret.getAngle()) + Math.abs(turret.getOutOfReach());
         // When the wheel is too fast, always wait. It coasts down by itself, and until then every ball goes too far.
         double speed = shooter.getWheel().getBestGuess();
         boolean wheelClose = speed > 0.9 * now.wheelTargetRpm && speed < now.wheelTargetRpm + Settings.Shooter.READY_RPM;
-        return now.poseGood && !noWayIn && SimpleAim.isOnGoodSide(now) && turretOff < Math.toRadians(8) && wheelClose;
+        return isPointed() && wheelClose;
+    }
+
+    private boolean isPointed() {
+        double turretOff = Math.abs(turret.getTarget() - turret.getAngle()) + Math.abs(turret.getOutOfReach());
+        return now.poseGood && !noWayIn && SimpleAim.isOnGoodSide(now) && turretOff < Math.toRadians(8);
     }
 
     // ------------------------------------------------------------------ 3. act
@@ -535,22 +549,38 @@ public final class Robot {
         boolean feeding = wantToFeed && trigger.isOpen();
         if (feeding && !feedingBefore) {
             sinceFeedStarted.reset();
+            pushingBefore = false;
             shotsBeforeFeed = balls.getShots();
             fullBeforeFeed = balls.isFull();
         }
+        if (feedingBefore && !feeding && balls.getOnBoard() > 0) transfer.ballStaysAtTrigger();
         feedingBefore = feeding;
 
         Intake.Ask ask = intakeAsk;
+        boolean pushing = true;
         boolean alreadyPullingIn = ask == Intake.Ask.IN && !balls.isFull() && !intake.isJammed();
-        if (feeding && ask != Intake.Ask.OUT && !alreadyPullingIn) {
-            // The intake helps push balls up. Without FULL_PUSH it first waits for one to be out, so it can't grab a fifth.
-            boolean firstIsOut = Settings.Transfer.FULL_PUSH || balls.getShots() > shotsBeforeFeed
-                    || sinceFeedStarted.seconds() > Settings.Transfer.INTAKE_WAIT_SECONDS * (fullBeforeFeed ? 3 : 1);
-            ask = firstIsOut ? Intake.Ask.ANYWAY : Intake.Ask.OFF;
+        if (feeding && ask != Intake.Ask.OUT) {
+            if (!alreadyPullingIn) {
+                // The transfer sends the first ball alone. The others need the intake to push them up. With four on board it waits for
+                // that first one to be out, so it can't grab a fifth. If we didn't feel it, it's surely out by now.
+                pushing = !fullBeforeFeed || balls.getShots() > shotsBeforeFeed
+                        || sinceFeedStarted.seconds() > Settings.Transfer.INTAKE_WAIT_SECONDS;
+                ask = pushing ? Intake.Ask.PUSH : Intake.Ask.OFF;
+            }
+            // From now on the balls come close together, so the wheel gets a little extra push. With four, we know when the next one comes.
+            // With less, the first one can take a while, so it starts when we feel that one.
+            boolean startsNow = pushing && !pushingBefore && fullBeforeFeed;
+            if (Settings.Transfer.FULL_PUSH && pushing && (startsNow || shotNow) && balls.getOnBoard() > 0) {
+                shooter.getWheel().ballsAreComing(startsNow ? Settings.Shooter.BURST_FROM : 0);
+            }
+            pushingBefore = pushing;
         }
         // A ball that stays behind is in a gap between the rollers. Back up a little, and then push it again.
-        backUp.update(feeding && intakeAsk != Intake.Ask.OUT, balls.getOnBoard(), shotNow || ballInNow);
-        if (backUp.isBackingUp()) ask = backUp.isIntakeBackingUp() ? Intake.Ask.OUT : Intake.Ask.OFF;
+        // (When the driver holds the feed trigger, there may be one that we didn't count.)
+        int mayHave = feedAnyway ? Math.max(1, balls.getOnBoard()) : balls.getOnBoard();
+        backUp.update(feeding && intakeAsk != Intake.Ask.OUT, mayHave, balls.getShots() > shotsBeforeFeed, shotNow || ballInNow || !pushing);
+        if (backUp.isIntakeBackingUp()) ask = Intake.Ask.OUT;
+        else if (backUp.isBackingUp() && !alreadyPullingIn) ask = Intake.Ask.OFF;
         intake.update(ask, balls.isFull());
         // Pushing out always empties the robot, whichever program asked for it.
         if (intakeAsk != Intake.Ask.OUT) sinceNotPushingOut.reset();
@@ -581,7 +611,8 @@ public final class Robot {
             all.add("Do part 3 of \"5 Position Check\". Until then, the position can be off by many inches after the robot turns.");
         }
         if (intake.isJammed()) all.add("INTAKE JAMMED. Push the balls out with the left bumper.");
-        if (shooter.getWheel().isEncoderDead()) all.add("The shooter's encoder isn't moving. Using plain power, and shots aren't counted.");
+        if (shooter.getWheel().isStuck()) all.add("THE SHOOTER WHEEL IS STUCK. Turn the robot off, and take out what's holding it.");
+        else if (shooter.getWheel().isEncoderDead()) all.add("The shooter's encoder isn't moving. Using plain power, and shots aren't counted.");
         else if (shooter.getWheel().isUsingOtherEncoder()) {
             all.add("The encoder on " + Settings.Names.SHOOTER + " isn't counting, so we go by the one on " + Settings.Names.SHOOTER_HELPER + ". That works fine.");
         }
@@ -629,8 +660,8 @@ public final class Robot {
     }
 
     /**
-     * The shot counter didn't count this ball, so count it now. Then it gets a line in the shot log. Only for "Shooter Study" and
-     * "Feed Study".
+     * The shot counter didn't count this ball, so count it now. Then it gets a line in the shot log. Only for the programs
+     * that feed by hand, like "Feed Study" and "One Ball".
      *
      * @param when about when it left, on the same clock as now.time
      */

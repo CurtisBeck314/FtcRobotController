@@ -16,6 +16,7 @@ import java.io.File;
 import java.io.FileWriter;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
@@ -108,6 +109,7 @@ public class FeedStudy extends OpMode {
     private int pushes;
     private int outAlone;                   // how many came out before it had to back up more and more
     private boolean onLadder;
+    private int checks;                     // how often it had to go on after CHECK found one more
     private int rung;                       // which one of BACK_UPS
     private double roundStart;
 
@@ -135,6 +137,7 @@ public class FeedStudy extends OpMode {
     // All the rounds
     private final int[] rungWorked = new int[BACK_UPS.length];
     private final int[] rungFailed = new int[BACK_UPS.length];
+    private final int[] failedNow = new int[BACK_UPS.length];       // in this round
     private final double[] score = new double[WAYS.length];
     private final List<Double> sizes = new ArrayList<>();   // of the dips, as if the wheel was at 3000 RPM
     private int roundsWithNothing;
@@ -161,7 +164,7 @@ public class FeedStudy extends OpMode {
     public void init() {
         robot = new Robot(hardwareMap, name);
         double[] saved = roundFile == null ? null : SmallFile.load(roundFile, 2);
-        if (saved != null && saved[0] < rounds.length && Math.abs(System.currentTimeMillis() - saved[1]) < 3 * 3600e3) round = (int) saved[0];
+        if (saved != null && saved[0] < rounds.length && Math.abs(System.currentTimeMillis() - saved[1]) < 14 * 3600e3) round = (int) saved[0];
         robot.balls.setOnBoard(0);
         telemetry.setMsTransmissionInterval(100);
     }
@@ -229,8 +232,9 @@ public class FeedStudy extends OpMode {
                 break;
             case SPIN_UP:
                 robot.runByHand(0, 0, false);
-                if (sinceNotReady.seconds() > 0.4 || (inStep.seconds() > 4 && robot.now.wheelRpm > 0.8 * rpm())) goTo(Step.OPEN);
-                else if (inStep.seconds() > 6) finish(String.format(Locale.US, "The wheel only got to %.0f RPM. Run 2 Shooter Tuner.", robot.now.wheelRpm));
+                // The wheel still settles for a moment after it gets there, and that looks a bit like a ball.
+                if (sinceNotReady.seconds() > 2.5 || (inStep.seconds() > 7 && robot.now.wheelRpm > 0.8 * rpm())) goTo(Step.OPEN);
+                else if (inStep.seconds() > 9) finish(String.format(Locale.US, "The wheel only got to %.0f RPM. Run 2 Shooter Tuner.", robot.now.wheelRpm));
                 break;
             case OPEN:
                 robot.runByHand(0, 0, true);
@@ -325,6 +329,7 @@ public class FeedStudy extends OpMode {
             if (worked) rungWorked[rung]++;
             else {
                 rungFailed[rung]++;
+                failedNow[rung]++;
                 rung++;
             }
         }
@@ -443,12 +448,16 @@ public class FeedStudy extends OpMode {
         if (dips.justEnded()) {
             // A ball takes more speed from a faster wheel, so compare them as if they were all at 3000 RPM.
             double size = dips.getSize() * 3000 / rpm();
-            // Two balls right behind each other make one big dip.
-            if (sizes.size() >= 2 && size > 1.65 * middle(sizes) && out < loaded) {
+            // Balls right behind each other make one long dip. (The first one is counted already.) On the real robot one ball's dip was over
+            // in 0.14 seconds, and the ones with more balls took 0.17 or longer.
+            int more = dips.getSeconds() < 0.15 ? 0 : Math.min(loaded - out, (int) Math.round(size / Settings.Counting.RPM_PER_BALL) - 1);
+            for (int i = 0; i < more; i++) {
                 out++;
                 outThisPush++;
                 if (step == Step.WATCH) outAfterStop++;
-            } else sizes.add(size);
+                robot.addShotWeMissed(robot.now.time - dips.getSeconds());
+            }
+            if (more <= 0) sizes.add(size);
             if (dips.getSize() > biggestDip) {
                 biggestDip = dips.getSize();
                 dipSeconds = dips.getSeconds();
@@ -463,6 +472,20 @@ public class FeedStudy extends OpMode {
         robot.runByHand(power, power, false);
         if (!stuck && inStep.seconds() < Settings.Trigger.SECONDS + 1) return;
         leftSomething = stuck;
+        if (!stuck) {
+            // Nothing there. So backing up didn't fail, there just was no ball any more.
+            for (int i = 0; i < BACK_UPS.length; i++) rungFailed[i] -= failedNow[i];
+            Arrays.fill(failedNow, 0);
+        }
+        if (stuck && out >= loaded) {
+            // It felt one more than really went out. So there's still a ball in it. Shoot that one too.
+            out = loaded - 1;
+            onLadder = false;
+            if (checks++ < 2) {
+                goTo(Step.SPIN_UP);
+                return;
+            }
+        }
         goTo(Step.OUT);
     }
 
@@ -475,6 +498,8 @@ public class FeedStudy extends OpMode {
         onLadder = false;
         rung = -1;
         jams = 0;
+        checks = 0;
+        Arrays.fill(failedNow, 0);
         cancelled = false;
         leftSomething = false;
         way = rounds[round][0];

@@ -34,7 +34,7 @@ import java.util.List;
  * Every step has a time limit, so one stuck step can't eat the whole 30 seconds.
  *
  * Put the robot at its start spot, sitting still, before pressing INIT. The turret has to face the front too, unless
- * Turret Servo Check has set it up. When you press INIT the trigger closes, and nothing else moves.
+ * Turret Tune has set it up. When you press INIT the trigger closes, and nothing else moves.
  */
 @Autonomous(name = "Auto", group = "0 Match", preselectTeleOp = "TeleOp")
 public class MainAuto extends OpMode {

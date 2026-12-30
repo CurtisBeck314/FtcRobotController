@@ -45,7 +45,8 @@ final class DipFinder {
             if (sinceDrop > THROUGH_SECONDS || time - startedAt > LONGEST_SECONDS) end(time, lost);
             return false;
         }
-        expected += (lost - expected) * Math.min(1, dt / 0.3);
+        // Right after a ball the wheel gets some of its speed back fast. Follow that quickly, or the next ball looks too small.
+        expected += (lost - expected) * Math.min(1, dt / (lost > expected ? 0.05 : 0.3));
         if (!settled || expected - lost < line) return false;
         startedAt = time;
         lowest = lost;

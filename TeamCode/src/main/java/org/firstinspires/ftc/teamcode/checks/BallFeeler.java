@@ -11,16 +11,21 @@ import java.util.Arrays;
  * (The lost speed also climbs slowly by itself, so that gets taken out first.)
  *
  * On the real robot at 3000 RPM (Dec 29): without a ball it was never more than 104. One ball was 180 to 400, and with only the
- * transfer pushing it was 260. Three or four together were 501 to 629. We only know this for 3000 RPM. At 2000 the wheel wanders
- * a lot more by itself.
+ * transfer pushing it was 260. Three or four together were 501 to 629. We only measured balls at 3000 RPM. A ball takes a smaller
+ * bite out of a slower wheel, so then the lines are lower too. But never under LOWEST_LINE, because the wheel wanders by itself
+ * (up to 57 between 2000 and 2900 RPM).
  */
 final class BallFeeler {
-    static final double ONE_BALL = 130;
-    static final double TWO_BALLS = 450;
+    private static final double AT_RPM = 3000;
+    private static final double ONE_BALL = 130;
+    private static final double LOWEST_LINE = 90;
+    private static final double TWO_BALLS = 450;
     /** The same when only the transfer pushed. In One Ball's first round one ball was 250 to 274 that way. */
-    static final double TWO_BALLS_SLOW = 360;
+    private static final double TWO_BALLS_SLOW = 360;
     /** After the first touch, keep adding up this long. A second ball that comes in that time is in the same number. */
-    static final double LOOK_SECONDS = 0.35;
+    private static final double LOOK_SECONDS = 0.35;
+
+    private double part = 1;        // how big a bite is, compared to the one at 3000 RPM
 
     private final double[] times = new double[128];
     private final double[] losts = new double[128];
@@ -32,6 +37,16 @@ final class BallFeeler {
     private double missing;
     private double most;
     private double feltAt = Double.NaN;
+
+    /** How fast the wheel is going to be. */
+    void setRpm(double rpm) {
+        part = rpm / AT_RPM;
+    }
+
+    /** More than this was two balls. A slower wheel loses less to a ball, but it wobbles just as much. So the line comes down less than the ball does. */
+    double getTwoBalls(boolean withIntake) {
+        return (withIntake ? TWO_BALLS : TWO_BALLS_SLOW) * part + 100 * (1 - part);
+    }
 
     /**
      * Call once per loop. True on the one loop where it feels a ball.
@@ -70,7 +85,8 @@ final class BallFeeler {
         usual = recent;
         usualAt = time - 0.3;
         missing = usual + climb * 0.3 - lost;
-        if (missing < ONE_BALL && !(tooSlow > 110 && missing > 40)) return false;
+        boolean gotSlow = tooSlow > Math.max(LOWEST_LINE, 110 * part) && missing > 40;
+        if (missing < Math.max(LOWEST_LINE, ONE_BALL * part) && !gotSlow) return false;
         feltAt = time;
         most = missing;
         return true;

@@ -19,6 +19,14 @@ public final class Flywheel {
     private static final double MOST_TRIM = 1.0;
     /** The other encoder counted this much more than ours, so ours isn't working. */
     private static final double SWITCH_TICKS = 20;
+    /**
+     * Something holds the wheel, like a ball that's stuck in it: it pushes hard, one motor pulls this many amps, and the wheel still
+     * doesn't turn after STUCK_SECONDS. (A wheel that turns is under this many amps after 0.2 seconds.) Then the motors rest for
+     * REST_SECONDS and try again, because motors that push and can't turn get hot, and at part power they make the hub stop answering.
+     */
+    private static final double STUCK_AMPS = 6;
+    private static final double STUCK_SECONDS = 0.3;
+    private static final double REST_SECONDS = 1.0;
 
     private final Motor motor;
     private final Motor helper;
@@ -38,7 +46,13 @@ public final class Flywheel {
     private boolean started;
     private double turned;          // how far the wheel has turned, in ticks
     private boolean encoderDead;
+    private final ElapsedTime sinceNotStuck = new ElapsedTime();
+    private final ElapsedTime sinceStuck = new ElapsedTime();
+    private boolean stuck;
     private double testPower = Double.NaN;
+    private final ElapsedTime sincePushed = new ElapsedTime();
+    private double burstFrom;
+    private boolean moreComing;     // the intake just started to push balls up
 
     /** @param helper a second motor on the same wheel, which gets the same power as the first one. Can be null. */
     public Flywheel(Motor motor, Motor helper) {
@@ -75,9 +89,31 @@ public final class Flywheel {
         else if (sinceEncoderMoved.seconds() > 0.5) encoderDead = true;
         lastTicks = ticks;
 
-        motor.setPower(choosePower(batteryVolts));
+        lookForStuckWheel();
+        motor.setPower(isResting() ? 0 : choosePower(batteryVolts));
         power = motor.getPower();
         if (helper != null) helper.setPower(power);
+    }
+
+    private void lookForStuckWheel() {
+        if (hubRpm > 300) stuck = false;
+        if (hubRpm > 300 || power < 0.2 || motor.getAmps() < STUCK_AMPS) {
+            sinceNotStuck.reset();
+        } else if (sinceNotStuck.seconds() > STUCK_SECONDS) {
+            stuck = true;
+            sinceStuck.reset();
+            sinceNotStuck.reset();
+            plainRpm = 0;
+        }
+    }
+
+    private boolean isResting() {
+        return stuck && sinceStuck.seconds() < REST_SECONDS;
+    }
+
+    /** Something holds the wheel, so it can't turn. It tries again every second. */
+    public boolean isStuck() {
+        return stuck && targetRpm > 50 && sinceStuck.seconds() < REST_SECONDS + 1;
     }
 
     /** Both encoders are on the same wheel, so they count the same. If the other one counts more, our wire is loose or out. So go by the other one. */
@@ -129,6 +165,20 @@ public final class Flywheel {
         plainRpm = Math.max(0, plainRpm - rpmLost);
     }
 
+    /** More balls come up in this many seconds, right behind each other. See Settings.Shooter.BURST_VOLTS. */
+    public void ballsAreComing(double inSeconds) {
+        if (moreComing) return;
+        sincePushed.reset();
+        burstFrom = inSeconds;
+        moreComing = true;
+    }
+
+    private double getBurstVolts() {
+        double seconds = sincePushed.seconds() - burstFrom;
+        if (seconds > Settings.Shooter.BURST_FOR) moreComing = false;
+        return moreComing && seconds > 0 ? Settings.Shooter.BURST_VOLTS : 0;
+    }
+
     /** Plain power, no speed control. Only for "2 Shooter Tuner". NaN goes back to normal. */
     public void setTestPower(double testPower) {
         this.testPower = testPower;
@@ -143,7 +193,7 @@ public final class Flywheel {
         double guess = Settings.Shooter.KS + Settings.Shooter.KV * targetRpm;
         // With the speed control off, or a dead encoder, go by how fast it should be instead of how fast it is.
         double error = targetRpm - getBestGuess();
-        double want = guess + (isControllingSpeed() ? trim : 0) + Settings.Shooter.KP * error;
+        double want = guess + (isControllingSpeed() ? trim : 0) + Settings.Shooter.KP * error + getBurstVolts();
         // Never brake the wheel. It wastes battery, and it slows down by itself.
         return Math.max(0, Math.min(1, want / Math.max(8, batteryVolts)));
     }

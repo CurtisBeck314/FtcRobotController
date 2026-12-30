@@ -76,7 +76,7 @@ public class AimSettings {
 
     // ---------------------------------------------------------------- when to shoot
     /** GUESS. Seconds from "feed" to the ball leaving the wheels. */
-    public static double feedDelay = 0.12;
+    public static double feedDelay = 0.10;
     /** How long to average the robot's speeding up over, in seconds. Shorter reacts faster but shakes more. */
     public static double accelSmoothing = 0.06;
     /** How much to distrust a shot while the robot's speed is changing. 0 ignores it, 1 is cautious. */

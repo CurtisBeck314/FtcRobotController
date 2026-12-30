@@ -42,13 +42,13 @@ import org.firstinspires.ftc.teamcode.shared.Pose;
  *
  * Don't worry when it misses on purpose. A shot that's sure to go in teaches it nothing.
  * If shots land to one side, that's not speed. The turret isn't quite facing the front, so turn it a tiny bit by hand.
- * (Only with a turret motor: X aims 1 degree farther left, right bumper 1 degree right.)
+ * (Only if the turret can turn: X aims 1 degree farther left, right bumper 1 degree right.)
  */
 @TeleOp(name = "8 Shot Tuner", group = "2 Tests")
 public class TuneShots extends OpMode {
     enum Step { SET_UP, SPIN_UP, SHOOT, ASK }
 
-    /** CORNER needs a turret motor. DIAGONAL is the corner without one: the whole robot points out at 45 degrees. */
+    /** CORNER needs a turret motor. DIAGONAL is the corner without one, and with our servo: the whole robot points out at 45 degrees. */
     enum Place { WALL, CORNER, DIAGONAL, STAND }
 
     private static final int BALLS_EACH = 6;
@@ -101,7 +101,7 @@ public class TuneShots extends OpMode {
         if (gamepad1.rightBumperWasPressed() && robot.turret.canTurn()) Measured.set("Turret.TRIM_DEGREES", Settings.Turret.TRIM_DEGREES - 1);
         if (gamepad1.bWasPressed()) goTo(Step.SET_UP);
 
-        robot.setFeedSoon(step == Step.SPIN_UP);    // so the trigger is already open when we start feeding
+        robot.setFeedSoon(step == Step.SPIN_UP && inStep.seconds() > 3);    // so the trigger is already open when we start feeding
         robot.setFeedAnyway(step == Step.SHOOT);
         robot.turret.setTarget(turretAngle() + Math.toRadians(Settings.Turret.TRIM_DEGREES), 0);
 
@@ -120,12 +120,13 @@ public class TuneShots extends OpMode {
                 if (a) {
                     double[] spot = spot();
                     askedRpm = tuner.nextRpm(spot[0], spot[1]);
+                    telemetry.speak("Shooting in three seconds. Stand clear.");
                     goTo(Step.SPIN_UP);
                 }
                 break;
 
             case SPIN_UP:
-                robot.spin(askedRpm);
+                robot.spin(inStep.seconds() > 3 ? askedRpm : 0);       // time to step back
                 if (!robot.now.wheelReady) sinceNotReady.reset();
                 if (!robot.turret.isMissing() && !robot.now.turretReady) sinceNotReady.reset();
                 if (sinceNotReady.seconds() > 0.5 && robot.shooter.getWheel().isEncoderDead()) {
@@ -134,7 +135,7 @@ public class TuneShots extends OpMode {
                 } else if (sinceNotReady.seconds() > 0.5) {
                     shotRpm = robot.now.wheelRpm;
                     goTo(Step.SHOOT);
-                } else if (inStep.seconds() > 6) {
+                } else if (inStep.seconds() > 9) {
                     result = robot.now.wheelReady ? "The turret never got there. Run 7 Turret Check."
                             : "The wheel never got up to speed. Run 2 Shooter Tuner.";
                     goTo(Step.SET_UP);
@@ -143,7 +144,7 @@ public class TuneShots extends OpMode {
 
             case SHOOT:
                 if (robot.didShoot()) goTo(Step.ASK);
-                else if (inStep.seconds() > 2) {
+                else if (inStep.seconds() > 4) {        // a ball alone can take a few tries
                     result = "I didn't notice a ball leave. Load more, or run 3 Count Shots. If one did leave, answer anyway.";
                     goTo(Step.ASK);
                 }
@@ -180,8 +181,13 @@ public class TuneShots extends OpMode {
 
     // ------------------------------------------------------------------ where we're shooting from
 
+    /** With our servo (its cable is short), the whole robot turns in the corner, just like without a turret. TeleOp does the same. */
+    private boolean turnsToCorner() {
+        return robot.turret.canTurn() && !robot.turret.hasWires();
+    }
+
     private void nextPlace() {
-        Place skip = robot.turret.canTurn() ? Place.DIAGONAL : Place.CORNER;
+        Place skip = turnsToCorner() ? Place.DIAGONAL : Place.CORNER;
         do place = Place.values()[(place.ordinal() + 1) % Place.values().length];
         while (place == skip);
     }
@@ -282,7 +288,7 @@ public class TuneShots extends OpMode {
         result = String.format(java.util.Locale.US, "SAVED after %d balls. ballSpeedPerRpm = %.4f, launchAngle = %.1f degrees.\n"
                         + "Backup shots: straight %.0f RPM, corner %.0f RPM.", tuner.shots(), AimSettings.ballSpeedPerRpm,
                 Math.toDegrees(AimSettings.launchAngle), Settings.Spots.STRAIGHT[0],
-                (robot.turret.canTurn() && !robot.turret.hasWires() ? Settings.Spots.HIVE_ON_LEFT : Settings.Spots.CORNER_NO_TURRET)[0]);
+                (turnsToCorner() ? Settings.Spots.HIVE_ON_LEFT : Settings.Spots.CORNER_NO_TURRET)[0]);
     }
 
     /** One of the backup shots: the wheel speed most likely to go in, and the turret angle. */
@@ -301,7 +307,7 @@ public class TuneShots extends OpMode {
     private void show() {
         switch (step) {
             case SET_UP:
-                telemetry.addLine("A = shoot one ball.   Y = next place.   START = save.   The sticks drive slowly.");
+                telemetry.addLine("LOAD JUST ONE BALL. A = shoot it.   Y = next place.   START = save.   The sticks drive slowly.");
                 telemetry.addLine(whereToStand());
                 telemetry.addData("Balls", "close %d of %d, far %d of %d", near, BALLS_EACH, far, BALLS_EACH);
                 break;

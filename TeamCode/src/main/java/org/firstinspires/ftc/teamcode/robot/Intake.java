@@ -19,8 +19,12 @@ import java.util.List;
 public final class Intake {
     public enum State { OFF, IN, SPIT, OUT }
 
-    /** What the driver (or autonomous) is asking for. ANYWAY means keep pulling even if we count four. */
-    public enum Ask { OFF, IN, ANYWAY, OUT }
+    /**
+     * What the driver (or autonomous) is asking for. ANYWAY means keep pulling even if we count four. PUSH does that too, but at full
+     * power and even if it's stuck. It's for pushing balls up into the shooter. (Full power, because at part power a stuck motor can make
+     * the Expansion Hub stop answering.)
+     */
+    public enum Ask { OFF, IN, ANYWAY, PUSH, OUT }
 
     private final Motor motor;
     private final BallCounter counter = new BallCounter();
@@ -61,6 +65,7 @@ public final class Intake {
                 next = State.OUT;
                 break;
             case ANYWAY:
+            case PUSH:
                 next = State.IN;
                 break;
             case IN:
@@ -73,10 +78,9 @@ public final class Intake {
                 if (state != State.SPIT || inState.seconds() > Settings.Intake.SPIT_SECONDS) next = State.OFF;
                 break;
         }
-        // Stuck? That drains the battery and heats the motor. So it rests until the driver lets go, or says to keep
-        // going anyway.
-        if (ask != Ask.IN) jammed = false;
-        if (state != State.IN || ask == Ask.ANYWAY || amps < Settings.Intake.JAM_AMPS) stuckTime.reset();
+        // Stuck? That drains the battery and heats the motor. So it rests until the driver lets go, or says to push anyway.
+        if (ask != Ask.IN && ask != Ask.ANYWAY) jammed = false;
+        if (state != State.IN || ask == Ask.PUSH || amps < Settings.Intake.JAM_AMPS) stuckTime.reset();
         if (stuckTime.seconds() > Settings.Intake.JAM_SECONDS) jammed = true;
         if (jammed) next = State.OFF;
 
@@ -91,7 +95,7 @@ public final class Intake {
                 motor.setPower(0);
                 break;
             case IN:
-                motor.setPower(Settings.Intake.IN_POWER);
+                motor.setPower(ask == Ask.PUSH ? 1 : Settings.Intake.IN_POWER);
                 break;
             case SPIT:
                 motor.setPower(Settings.Intake.SPIT_POWER);

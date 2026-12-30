@@ -5,27 +5,24 @@ import org.firstinspires.ftc.teamcode.Settings;
 /**
  * Counts shots by feeling the shooter wheel slow down. No sensor needed.
  *
- * Every ball takes about the same bite out of the wheel's speed (RPM_PER_BALL). WheelSpeed adds up
- * all the speed that went missing. Each time we're missing about half a bite more than we expected, that
- * was a ball, so we expect one more bite from then on.
+ * WheelSpeed adds up all the speed that went missing. When enough goes missing at once, that was a ball.
  *
- * Last season's counter waited for the speed to come back up before it could count again. This one
- * doesn't have to, so four balls close together still count as four.
- *
- * NECTAR is heavier than POLLEN and takes a bigger bite. So a moment after each count we call that ball
- * finished, and whatever extra it took is part of the same ball.
+ * Four balls leave in about a quarter second, so we can't wait for the wheel to get its speed back. Instead:
+ *   - What goes missing right after a ball still belongs to that ball. (NECTAR is heavier and takes more. That doesn't matter then.)
+ *   - Right behind a ball, the next one needs less to count, because it's hidden in the first one's dip.
+ * Played back on a real log (Dec 29, 3000 RPM), this counts 4, 3 and 3 balls in a clump right, and nothing without a ball.
  */
 public final class ShotCounter {
-    /** Two balls can't leave closer together than this. */
-    private static final double SMALLEST_GAP = 0.09;
-    /** This long after we count a ball, its whole bite has shown up in the speed. */
-    private static final double ALL_THE_WAY_THROUGH = 0.05;
+    /** Two balls can't leave closer together than this. On the real robot they were about 0.07 seconds apart. */
+    private static final double SAME_BALL = 0.05;
+    /** For this long after a ball, the next one may be right behind it. */
+    private static final double RIGHT_BEHIND = 0.15;
+    private static final double LESS_FOR_THE_NEXT = 0.6;
 
-    private double sinceShot;
+    private double sinceShot = 9;
     private double expected;
     private double missing;
     private double forgiven;
-    private boolean finished = true;        // the last ball is all the way through
 
     /**
      * Call once per loop. Returns true when a ball just went through.
@@ -42,25 +39,21 @@ public final class ShotCounter {
             missing = 0;
             return false;
         }
+        // The hub's speed is an average, so one ball's dip can show up in two readings. When a loop is slow, the next loop still belongs to it.
+        if (sinceShot < Math.max(SAME_BALL, 1.5 * dt)) {
+            forgiven = 0;
+            expected = lost;
+            missing = 0;
+            return false;
+        }
         // Slowly forgive small leftovers, so mistakes in our motor numbers don't add up into a ball.
         forgiven = (lost - expected) * Math.min(1, dt / Settings.Counting.FORGIVE_SECONDS);
         expected += forgiven;
         missing = expected - lost;
-        if (!finished && sinceShot > ALL_THE_WAY_THROUGH) {
-            finished = true;
-            if (missing > 0) {
-                expected = lost;
-                missing = 0;
-            }
-        }
         double line = Math.max(Settings.Counting.SMALLEST_DIP, rpmPerBall * Settings.Counting.BITE_TO_COUNT);
-        if (missing > line && sinceShot > SMALLEST_GAP) {
-            expected -= rpmPerBall;
-            sinceShot = 0;
-            finished = false;
-            return true;
-        }
-        return false;
+        if (missing < line * (sinceShot < RIGHT_BEHIND ? LESS_FOR_THE_NEXT : 1)) return false;
+        sinceShot = 0;
+        return true;
     }
 
     /** RPM the wheel lost since the last loop that wasn't a ball. It means our motor numbers are a bit off. */

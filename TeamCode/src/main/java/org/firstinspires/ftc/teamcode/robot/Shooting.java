@@ -51,9 +51,11 @@ public final class Shooting {
      * @param empty     we've been feeding and nothing is coming out
      * @param gotMore   a new ball just came in
      * @param tipped    the last shot should have tipped the hive
+     * @param mayStart  false to get everything ready, but not start to push yet
+     * @param pointed   it points at the hive, whatever the wheel does
      */
-    public void update(Style style, boolean ready, boolean confident, boolean close, String reason,
-                       boolean shot, boolean empty, boolean gotMore, boolean tipped) {
+    public void update(Style style, boolean mayStart, boolean ready, boolean confident, boolean close, String reason,
+                       boolean shot, boolean empty, boolean gotMore, boolean tipped, boolean pointed) {
         boolean allowed = confident || (close && style != Style.SURE);
         if (!close || state != State.GET_READY) sinceHopeless.reset();
         switch (state) {
@@ -64,7 +66,7 @@ public final class Shooting {
 
             case GET_READY:
                 boolean waitedLongEnough = style != Style.SURE && sinceHopeless.seconds() > (gaveUp ? NEXT_WAIT : LONGEST_WAIT);
-                if (allowed && (ready || waitedLongEnough)) {
+                if (mayStart && allowed && (ready || waitedLongEnough)) {
                     gaveUp = !ready;
                     goTo(State.FEED);
                 } else note = allowed ? "Getting ready" : reason;
@@ -75,7 +77,8 @@ public final class Shooting {
                 boolean fullPush = Settings.Transfer.FULL_PUSH;     // then never stop in the middle of a burst for the wheel's speed
                 if (tipped && !fullPush) goTo(State.TIP_PAUSE);
                 else if (empty) goTo(State.DONE);
-                else if (!allowed) goTo(State.GET_READY);
+                // Every ball slows the wheel down, and right after one it's too fast for a moment. In a full push that's normal.
+                else if (!allowed && (!fullPush || !pointed || inState.seconds() > FINISH_PUSH_SECONDS)) goTo(State.GET_READY);
                 else if (fullPush) break;
                 else if (style != Style.FAST && shot && !ready) goTo(State.GET_READY);
                 else if (style == Style.SURE && !ready) goTo(State.GET_READY);
@@ -92,6 +95,9 @@ public final class Shooting {
                 break;
         }
     }
+
+    /** A full push takes about half a second. So for this long it goes on, whatever the wheel's speed does. */
+    private static final double FINISH_PUSH_SECONDS = 1.0;
 
     private void goTo(State next) {
         if (next == state) return;

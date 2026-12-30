@@ -92,6 +92,7 @@ public final class Measured {
                     // Nobody has tested this direction yet, so the robot can't trust it until the check says GOOD again.
                     if (name.endsWith("POD_REVERSED")) doAgain.add("Position.CHECKED");
                     if (name.equals("Names.TURRET_MOTOR_REVERSED")) doAgain.add("Turret.CHECKED");
+                    if (name.startsWith("Names.TURRET_SPIN_") || name.startsWith("Turret.WIRE_")) doAgain.add("Turret.SERVOS_CHECKED");
                     problem = name + " was edited in Settings.java, so it's " + typed(name, codeNow) + " now, not the measured " + typed(name, value)
                             + (dropped > 1 ? " (and " + (dropped - 1) + " more like that)" : "");
                 } else if (name.endsWith("_REVERSED")) {

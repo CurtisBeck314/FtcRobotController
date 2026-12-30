@@ -90,7 +90,7 @@ public class DriveCheck extends OpMode {
                 double power = 0.15 * seconds;          // 0.15 more every second
                 push(power);
                 if (speed() > (way == 2 ? 0.15 : 2)) {
-                    startPower[way] = power;
+                    startPower[way] = power * 2 / 3;        // it takes less to keep going than to get going (0.2 and 0.3 on Dec 29)
                     totalSpeed = 0;
                     readings = 0;
                     goTo(Step.GO);
@@ -162,9 +162,10 @@ public class DriveCheck extends OpMode {
     }
 
     private void save() {
-        // A saved number that's way too small would make the robot shove itself around way too hard.
-        if (!(topSpeed[0] > 30 && topSpeed[1] > 20 && topSpeed[2] > 2)) {
-            result = String.format(java.util.Locale.US, "NOT SAVED. Forward %.0f, sideways %.0f, turning %.1f is too slow to be right. "
+        // A saved number that's way too small would make the robot shove itself around way too hard, and way too big makes it weak.
+        boolean possible = topSpeed[0] > 30 && topSpeed[1] > 20 && topSpeed[2] > 2 && topSpeed[0] < 90 && topSpeed[1] < 75 && topSpeed[2] < 9;
+        if (!possible) {
+            result = String.format(java.util.Locale.US, "NOT SAVED. Forward %.0f, sideways %.0f, turning %.1f can't be right. "
                     + "Did it bump into something? Does every wheel turn the right way?" + TRY_AGAIN, topSpeed[0], topSpeed[1], topSpeed[2]);
             return;
         }

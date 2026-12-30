@@ -19,10 +19,11 @@ import com.qualcomm.robotcore.util.ElapsedTime;
 @Autonomous(name = "Simple Auto", group = "1 Backup", preselectTeleOp = "Simple TeleOp")
 public class SimpleAuto extends OpMode {
 
-    private static final double SHOOTER_POWER = 0.85;       // the same as in Simple TeleOp. GUESS for this spot
-    private static final double INTAKE_POWER = 0.85;
+    private static final double SHOOTER_RPM = 2540;         // the same as in Simple TeleOp. GUESS for this spot
+    private static final double INTAKE_POWER = 1.0;
     private static final double TRANSFER_POWER = 1.0;
     private static final double LEAVE_POWER = 0.35;
+    private static final double TICKS_PER_REV = 28.0;       // for the shooter motors
 
     // The servo called "Trigger" is a gate between the transfer and the shooter. No ball gets through while it's closed.
     private static final double TRIGGER_CLOSED = 0.908;
@@ -79,7 +80,7 @@ public class SimpleAuto extends OpMode {
 
         if (time < STOP_SHOOTING) {
             // Each one turns on when its time comes, and stays on.
-            setShooter(SHOOTER_POWER);
+            setShooter(shooterPower());
             if (time > OPEN_TRIGGER) setTrigger(TRIGGER_OPEN);
             if (time > START_FEEDING) setPower(transfer, TRANSFER_POWER);
             if (time > START_INTAKE) setPower(intake, INTAKE_POWER);
@@ -109,6 +110,25 @@ public class SimpleAuto extends OpMode {
         // Both motors turn the same wheel.
         setPower(leftShooter, power);
         setPower(rightShooter, power);
+    }
+
+    /**
+     * The power that keeps the wheel at SHOOTER_RPM. With the same power all the time, a tired battery shoots short, and so do balls 3 and 4.
+     * The numbers are from 2 Shooter Tuner.
+     */
+    private double shooterPower() {
+        double volts = 1.035 + 0.002467 * SHOOTER_RPM;
+        if (leftShooter != null) {
+            double tooSlow = SHOOTER_RPM - getRpm(leftShooter);
+            volts += Math.max(-2, Math.min(2, 0.008 * tooSlow));       // a bit more after a ball, a bit less when it's too fast
+        }
+        double battery = hardwareMap.voltageSensor.iterator().next().getVoltage();
+        return Math.max(0, Math.min(1, volts / Math.max(9, battery)));
+    }
+
+    /** The motors might count backward, but the wheel only turns one way. So we drop the minus sign. */
+    private double getRpm(DcMotorEx motor) {
+        return Math.abs(motor.getVelocity()) / TICKS_PER_REV * 60.0;
     }
 
     private void setDrive(double power) {

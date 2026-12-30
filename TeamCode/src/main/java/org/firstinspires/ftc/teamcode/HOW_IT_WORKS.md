@@ -3,11 +3,13 @@
 Start with `Settings.java`. It has every name, number and on/off switch, and most problems get fixed there.
 This page is for when that isn't enough. You can hand it to an AI along with the file you're asking about.
 
+Our controller has the PlayStation names on it: cross is A, circle is B, square is X, triangle is Y, OPTIONS is START and SHARE is BACK.
+
 ## Get back to something that works
 
 1. **Turn off one feature.** In "TeleOp" (INIT is fine), hold BACK on the gamepad. D-pad up and down picks a switch, and right flips it. "Auto" uses it too, but it doesn't have the menu. It lasts until the robot is turned off. To make it last, change `true` to `false` in `Settings.java`, under `Switches`.
 2. **Run "Simple TeleOp" or "Simple Auto".** They're in `simple/`. They don't use any other file here, so nothing you change elsewhere can break them.
-3. **Forget the measured numbers.** Run "9 Measured Numbers", press PLAY, and hold X and Y together for two seconds. The robot goes back to what `Settings.java` says. That also forgets that the position was checked, so it stays off until you run 5 Position Check again. The turret goes back to standing still, until you do SET UP in Turret Servo Check again.
+3. **Forget the measured numbers.** Run "9 Measured Numbers", press PLAY, and hold X and Y together for two seconds. The robot goes back to what `Settings.java` says. That also forgets that the position was checked, so it stays off until you run 5 Position Check again. The turret goes back to standing still, until you run Turret Tune again.
 
 ## What's on the robot
 
@@ -18,13 +20,13 @@ These names have to match the configuration on the Driver Station. They're all i
 | Wheels | `lfm`, `lbm`, `rfm`, `rbm`. The two left ones are reversed |
 | Intake and transfer motors | `Intake`, `Transfer` |
 | Two motors that turn the same shooter wheel | `LeftShooter`, `RightShooter`. The code reads the encoder on `LeftShooter` |
-| The gate between the transfer and the wheel | a servo called `Trigger`. 1 is closed, 0.5 is open |
-| Two spinning servos on the turret | `Turret1`, `Turret2`, with their position wires in ANALOG 0-1 on the Control Hub. They stand still until Turret Servo Check has set them up |
+| The gate between the transfer and the wheel | a servo called `Trigger`. 0.908 is closed, 0.558 is open. Trigger Setup measures them |
+| The spinning servo that turns the turret | `Turret2`, with its position wire in ANALOG 0-1 on the Control Hub (channel 0). It stands still until Turret Tune has been done. `Turret1` is the spare. Its gear is off, and it never gets any power |
 | Position sensor | `pinpoint` |
 
-**How the turret aims.** Two servos turn it together, and both always get the same power. Each servo has a fourth wire that says where it is. The code goes by both, and carries on with one if the other one comes loose. `TurretAngle` turns the volts into degrees, and `TurretPower` picks the power. The servos turn twice while the turret turns once, so the same volts fit two directions, half a turn apart. The robot remembers which one it was. If it isn't sure (after a new battery, say), the Driver Station asks: point the turret to the front by hand and hold A for a second during INIT.
+**How the turret aims.** One servo turns it, and its fourth wire says where it is. `TurretAngle` turns the volts into degrees, and `TurretPower` picks the power. (With `USE_SERVO_1` and `USE_SERVO_2` in `Settings.Turret` both on, two servos do it together.) The servo turns twice while the turret turns once, so the same volts fit two directions, half a turn apart. Between the front and the left only one of them is possible, because the cable can't reach the other one. Anywhere else the robot goes by where the turret was before, and after 20 seconds without a program somebody could have turned it by hand. Then the Driver Station asks WHERE DOES THE TURRET POINT? Turn it by hand to about 45 degrees left of the front, and the question goes away by itself. (Or point it at the front and hold A for a second during INIT.) If nobody answers, it aims by its best guess.
 
-**The turret stands still, and the whole robot turns to aim,** until SET UP in Turret Servo Check has been done. The same happens when something breaks: both wires come out, the turret gets stuck, or it turns the wrong way. The screen says why. To make it stand still yourself, turn `TURRET_AIM` off in the TeleOp menu, or set `SERVOS_CHECKED` to `false` in `Settings.Turret`. If it isn't set up, the code just believes that the turret faces the front, so turn it there by hand before every match. `HOLD_TURRET_STILL` makes the two servos push back when something bumps it.
+**The turret stands still, and the whole robot turns to aim,** until Turret Tune has been done. The same happens when something breaks: the wire comes out, the turret gets stuck, or it turns the wrong way. The screen says why. To make it stand still yourself, turn `TURRET_AIM` off in the TeleOp menu, or set `SERVOS_CHECKED` to `false` in `Settings.Turret`. If it isn't set up, the code just believes that the turret faces the front, so turn it there by hand before every match. `HOLD_TURRET_STILL` makes the servo push back when something bumps it. A hub gives its servo sockets no power until one of them gets a signal, so the code always sends one, also when the turret stands still.
 
 ## What's in each folder
 
@@ -32,7 +34,7 @@ These names have to match the configuration on the Driver Station. They're all i
 |---|---|
 | `opmodes/` | "TeleOp" and "Auto", the two programs for matches |
 | `simple/` | The plain backup programs |
-| `checks/` | Test programs 1 to 9. 1 tries out every motor and servo, and its Y page shows every sensor. 2 to 8 measure numbers and save them, and 9 shows what's saved |
+| `checks/` | The test programs. 1 tries out every motor and servo, and its Y page shows every sensor. The others measure numbers and save them, and 9 shows what's saved |
 | `robot/` | One file for each part: `Drive`, `Position`, `Intake`, `Transfer`, `Trigger`, `Shooter`, `Turret`, and the counters. `Sticks` says which stick drives |
 | `aim/` | The math for where to point and how fast to spin. `SMART_AIM` turns it off |
 | `telemetry/` | Saves a log of every run, and shows live data in practice. `SAVE_LOG_FILES` and `LIVE_VIEW` turn it off |
@@ -40,7 +42,7 @@ These names have to match the configuration on the Driver Station. They're all i
 
 ## One loop
 
-`MainTeleOp.loop()` runs about 100 times a second. Every time, it does three things:
+`MainTeleOp.loop()` runs about 50 times a second. Every time, it does three things:
 
 1. `robot.look()` reads every sensor once and puts it all in `robot.now`.
 2. The tasks decide what to do: `modeTask`, `driveTask`, `intakeTask`, `shootTask`.
@@ -74,7 +76,8 @@ The trigger is a servo gate in front of the shooter wheel. No button moves it. `
 - **Picking up:** closed. The transfer runs until the first ball is up against it. Then the transfer turns off and brakes, and the intake pushes the other balls in behind it. (Left on, the stuck motor pulled 11 amps. At 0.3 power it made the Expansion Hub stop answering and the whole robot froze, so `HOLD_POWER` is only ever 0 or 1.)
 - **Shooting:** it opens as soon as you ask to shoot, and stays open until the shooting stops. While the intake is pulling balls in, it waits until the shot is ready, because otherwise they'd run right into the wheel.
 - **Feeding waits for it.** A servo can't say where it is, so the transfer waits `Settings.Trigger.SECONDS` after telling it to open. If balls bump into it, raise that number.
-- **A ball that stays behind.** The rollers have gaps where nothing touches a ball, and the last balls have nothing behind them to push them across. So when nothing comes out for `Settings.Transfer.BACK_UP_AFTER` seconds, `BackUp` runs the transfer backward for a moment and then pushes again, at most `BACK_UP_TRIES` times. Set that to 0 to turn it off. The times are guesses until Feed Study has run.
+- **A ball that stays behind.** The rollers have gaps where nothing touches a ball, and the last balls have nothing behind them to push them across. So when nothing comes out for `Settings.Transfer.BACK_UP_AFTER` seconds, `BackUp` runs the transfer backward for a moment and then pushes again, at most `BACK_UP_TRIES` times. Set that to 0 to turn it off. On the real robot 0.1 seconds back was enough from standing still. A transfer that's running needs almost that long only to stop, so `BACK_UP_SECONDS` is 0.2.
+- **All four in one push** (`FULL_PUSH`). The transfer sends the first ball alone. When the wheel feels it go, the intake pushes the others up right behind it, and the wheel gets a little extra push ahead of time (`BURST_VOLTS`), because it can't get its speed back in between. False goes back to waiting for the wheel after every ball.
 - **If the robot can't find the servo,** there's a warning, and the transfer stays off while picking up. Everything else still works.
 
 ## How it knows things without extra sensors
@@ -94,18 +97,28 @@ The trigger is a servo gate in front of the shooter wheel. No button moves it. `
 
 The test programs save their answers on the robot in `/sdcard/FIRST/biobuzz/measured.txt`, so nobody has to type them after a battery swap. If you change the same number in `Settings.java`, yours wins. When you have a minute, type the good ones into `Settings.java`, so they're saved with the code.
 
-Run them in this order: 1 Motor Check, 2 Shooter Tuner, 3 Count Shots, 4 Count Intake, 5 Position Check, 6 Drive Check, 8 Shot Tuner. (7 Turret Check is only for a turret with a motor. Turret Servo Check is for our two turret servos. TEST IT finds out how much power moves the turret, if each servo spins or goes to one spot, and if the two fight each other. SWEEP measures how fast it turns. SET UP turns it once, tries the real aiming, and saves it all. After that, TeleOp and Auto aim with the turret. The screen says what to do next. Shooter Study shoots about 60 balls at different speeds for a phone video. It finds the shot counter's number by itself, so 3 Count Shots can wait. Its part 2 remembers the round, even with the robot off in between. X skips a round, Y goes back one, and START only starts over if you press it twice.
+Run them in this order: 1 Motor Check, 2 Shooter Tuner, 4 Count Intake, 5 Position Check, 6 Drive Check, 8 Shot Tuner. 3 Count Shots can wait, and 7 Turret Check is only for a turret with a motor, which we don't have.
 
-Feed Study comes before all the shooting ones. It finds out what it takes to get all four balls out, because the rollers have gaps where nothing touches a ball. It does everything by itself after PLAY, with no buttons: it picks up four, says "Shooting in three seconds", shoots OVER THE INTAKE, tries backing up and pushing again for the ones that stay, pushes out what's left, waits five seconds, and asks for four more. Circle (B) stops it. After 11 rounds the intake goes forward, back, forward, back, and turns off. The screen and `feed-....csv` say what worked.)
+These don't have a number:
+
+| Program | What it's for |
+|---|---|
+| Trigger Setup | Moves the trigger with the D-pad and saves its two ends. No other motor turns |
+| One Ball | One tap of cross (A) is exactly one ball. Triangle (Y) is all of them. One Ball Tuner does the same by itself, until it worked five rounds in a row |
+| Turret Tune | You move the turret by hand from end to end twice, and press cross (A) every time it's straight. After triangle (Y) it turns by itself, measures everything and saves it. Then TeleOp and Auto aim with the turret |
+| Film Shots | Shoots for a phone video, by itself: four balls at 2000, 2250, 2500 and 2750 RPM one by one, then four at once at 3000 and 2500. It says the speed out loud and remembers the round |
+| Feed Study, Burst Study | Older ones, to find out how to get all four balls out. Not needed any more |
+
+The ones that shoot do it OVER THE INTAKE, after a spoken warning and three seconds. Circle (B) always stops everything.
 
 Some things stay off until they've been checked:
 
 - **The position.** Until parts 1 and 2 of 5 Position Check both say GOOD, the robot doesn't know where it is. So A, X, B and Park don't work in TeleOp (Y does, and driving does), and Auto shoots its first four balls, drives off the wall and stops there. With a pod wired backward it would drive into a wall.
-- **The turret.** It doesn't turn until SET UP in Turret Servo Check says so, because with wrong numbers it could rip its cable. (A turret with a motor would need 7 Turret Check. We don't have one, so skip that test.)
+- **The turret.** It doesn't turn until Turret Tune says GOOD, because with wrong numbers it could rip its cable. (A turret with a motor would need 7 Turret Check. We don't have one, so skip that test.)
 
-**Before every match, look at the turret.** During INIT the screen says where it thinks the turret points. If the turret isn't set up yet, turn it to the front by hand, or every shot misses.
+**Before every match, look at the turret.** During INIT the screen says where it thinks the turret points. If the turret isn't set up yet, turn it to the front by hand, or every shot misses. Once it's set up, turn it to about 45 degrees left before you switch the robot on. Then it always knows.
 
-If you change the direction of a pod or of the turret motor (a `REVERSED` line) in `Settings.java`, that one turns off again too, until you redo its test.
+If you change the direction of a pod or of the turret's motor or servo (a `REVERSED` line) in `Settings.java`, that one turns off again too, until you redo its test.
 
 ## Directions and units
 

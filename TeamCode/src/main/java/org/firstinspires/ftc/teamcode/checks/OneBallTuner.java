@@ -11,6 +11,6 @@ import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 @TeleOp(name = "One Ball Tuner", group = "2 Tests")
 public class OneBallTuner extends OneBall {
     public OneBallTuner() {
-        super(true);
+        super("One Ball Tuner", true);
     }
 }
