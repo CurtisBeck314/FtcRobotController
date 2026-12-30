@@ -92,6 +92,7 @@ public final class Robot {
     private int shotsBeforeFeed;
     private boolean fullBeforeFeed;
     private final ElapsedTime sinceNotA = new ElapsedTime();
+    private boolean oldA = true;            // this press of A already counted, or it started before INIT
 
     // What the program is asking for
     private Motion wantedMotion;            // null means use the stick powers instead
@@ -184,9 +185,12 @@ public final class Robot {
     public void initTask(Gamepad gamepad, Telemetry telemetry) {
         look();
         // It has to be held, because A is also the shoot button, and a quick tap before the match would ruin the aim.
-        if (!gamepad.a || gamepad.start) sinceNotA.reset();
+        if (!gamepad.a || gamepad.start) {
+            sinceNotA.reset();
+            oldA = false;
+        }
         if (!turret.isMissing()) {
-            if (sinceNotA.seconds() > 1.0) turret.setFrontHere();
+            if (sinceNotA.seconds() > 1.0 && !oldA && !turret.isLeftAlone()) oldA = turret.setFrontHere();
             telemetry.addData("Turret", turret.describe());
         }
         showWarnings(telemetry);

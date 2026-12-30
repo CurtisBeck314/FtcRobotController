@@ -45,6 +45,7 @@ public class DriveCheck extends OpMode {
     @Override
     public void init() {
         robot = new Robot(hardwareMap, "Drive Check");
+        robot.turret.leaveAlone();
         // Wherever it is now is (0, 0). That isn't a real spot on the field, so TeleOp shouldn't use it later.
         robot.position.startAt(new Pose(0, 0, 0));
         MatchMemory.savedAtMillis = 0;

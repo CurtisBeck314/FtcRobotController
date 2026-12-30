@@ -56,6 +56,7 @@ public class PositionCheck extends OpMode {
     @Override
     public void init() {
         robot = new Robot(hardwareMap, "Position Check");
+        robot.turret.leaveAlone();
         position = robot.position;
         // Wherever it is now is (0, 0). That isn't a real spot on the field, so TeleOp shouldn't use it later.
         position.startAt(new Pose(0, 0, 0));

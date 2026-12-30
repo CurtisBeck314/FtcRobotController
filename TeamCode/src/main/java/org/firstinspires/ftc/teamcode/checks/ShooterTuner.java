@@ -83,6 +83,7 @@ public class ShooterTuner extends OpMode {
     @Override
     public void init() {
         robot = new Robot(hardwareMap, "Shooter Tuner");
+        robot.turret.leaveAlone();
         wheel = robot.shooter.getWheel();
         telemetry.setMsTransmissionInterval(100);
     }

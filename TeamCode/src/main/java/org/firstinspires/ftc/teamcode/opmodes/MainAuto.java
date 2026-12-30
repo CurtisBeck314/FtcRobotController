@@ -292,7 +292,7 @@ public class MainAuto extends OpMode {
         telemetry.addData("We shoot", (shootFirst ? "FIRST, into the end that starts up"
                 : "SECOND, from the other side. It does NOT see the tip, it just waits " + waitSeconds + " s") + "   (Y)");
         telemetry.addData("Start spot", start + (robot.now.poseGood ? "  Position ready" : "  Position NOT ready: " + robot.position.getStatus()));
-        telemetry.addLine("4 balls loaded, robot touching the wall, turret facing the front?");
+        telemetry.addLine("4 balls loaded, robot touching the wall" + (robot.turret.hasWires() ? "?" : ", turret facing the front?"));
         robot.initTask(gamepad1, telemetry);
         if (!Settings.Switches.COMPETITION) telemetry.addLine("PRACTICE. Before an event, set COMPETITION = true in Settings.java and put the code on the robot.");
     }

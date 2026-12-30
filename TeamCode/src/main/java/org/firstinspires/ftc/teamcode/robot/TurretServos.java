@@ -10,6 +10,7 @@ import org.firstinspires.ftc.teamcode.aim.TurretAngle;
 import org.firstinspires.ftc.teamcode.aim.TurretPower;
 
 import java.util.List;
+import java.util.Locale;
 
 /**
  * The spinning servo that turns our turret (it can be two), and the position wires that say where it is.
@@ -29,7 +30,7 @@ public final class TurretServos {
     private static final double SAVE_DEGREES = 20;
     private static final String FILE = "turret-angle.txt";
     /** Older than this, and somebody could have turned the turret by hand since then. From Auto to TeleOp takes less. */
-    private static final double NEW_MILLIS = 20000;
+    private static final double NEW_MILLIS = 12000;
     /** Pushing one way and turning the other way for this long means something is backward. */
     private static final double WRONG_WAY_SECONDS = 0.25;
     private static final double WRONG_WAY_SPEED = 25;
@@ -37,6 +38,8 @@ public final class TurretServos {
     private static final double QUIET_SECONDS = 0.2;
     /** When a hub freezes, the servos keep turning. So never go so fast toward an end that this many seconds of it could reach the chain. */
     private static final double FROZEN_SECONDS = 0.5;
+    /** Before the first push a hand can turn the turret. If the wires say nothing for this long, one could have, and we didn't see it. */
+    private static final double HAND_SECONDS = 1;
     /** The cable reaches the chain a bit more than this many degrees after our own two ends. */
     private static final double ROOM = 6;
 
@@ -50,7 +53,8 @@ public final class TurretServos {
     private double lastHeard;           // when a wire last said something
     private double leastSent, mostSent;             // the farthest right and left power we sent since then
     private double heardDegrees, heardRate;         // where the turret was then, and how fast it was turning
-    private final double[] lastVolts = {Double.NaN, Double.NaN};        // the last time each wire said more than 0
+    private final double[] lastVolts = {Double.NaN, Double.NaN};        // the last thing each wire said that was more than 0
+    private final double[] lastReal = new double[2];                    // and when
     private double firstVolts = Double.NaN;         // the first thing a wire said after its hub was quiet
     private boolean quiet;              // both wires say nothing: their hub doesn't answer, or the plug fell out
     private boolean everyHub = true;    // false while one of the hubs doesn't answer. Its servo keeps doing the last thing it heard
@@ -65,6 +69,7 @@ public final class TurretServos {
     private boolean wasStuck;
     private double stuckDegrees = 999;      // where it was the last time it got stuck
     private String quit = "";           // why it switched itself off. Blank if it didn't
+    private boolean toldFront;          // the wires say nothing, and somebody told us that it points at the front
     private int returnsSeen = Motor.getHubReturns();
 
     public TurretServos(HardwareMap hardwareMap, List<String> problems) {
@@ -127,6 +132,8 @@ public final class TurretServos {
         guess += guessRate * dt;
         boolean heard = one > TurretAngle.UNPLUGGED || two > TurretAngle.UNPLUGGED;
         quiet = started && time - lastHeard > QUIET_SECONDS;
+        boolean unseen = started && !hasMoved && time - lastHeard > HAND_SECONDS;
+        if (unseen) forget();
         if (quiet && !heard) {
             firstVolts = Double.NaN;
             return;
@@ -135,7 +142,7 @@ public final class TurretServos {
             savedIsNew = System.currentTimeMillis() - MatchMemory.turretSeenMillis < NEW_MILLIS;
             if (Double.isNaN(MatchMemory.turretDegrees)) MatchMemory.turretDegrees = fromFile();
         }
-        if (!started || !hasMoved && !finder.isGood()) {
+        if (!started || unseen || !hasMoved && !finder.isGood()) {
             started = true;
             TurretAngle.SAVED_FITS = savedIsNew ? 15 : 25;          // the file is a bit old, the memory isn't
             finder.start(time, one, two, MatchMemory.turretDegrees, savedIsNew);
@@ -153,6 +160,7 @@ public final class TurretServos {
             finder.look(time, one, two);
         }
         if (heard) {
+            toldFront = false;
             lastHeard = time;
             leastSent = Math.min(0, power);
             mostSent = Math.max(0, power);
@@ -162,7 +170,8 @@ public final class TurretServos {
                 guess = heardDegrees = finder.getAngle();
                 guessRate = heardRate = finder.getRate();
             }
-            MatchMemory.turretSeenMillis = System.currentTimeMillis();
+            // Stuck means somebody is about to turn it by hand. So then the next program shouldn't trust this.
+            MatchMemory.turretSeenMillis = pusher.isStuck() ? 0 : System.currentTimeMillis();
             MatchMemory.turretDegrees = getDegrees();
             if (!(Math.abs(getDegrees() - savedDegrees) < SAVE_DEGREES)) saveAngle();
         }
@@ -179,8 +188,12 @@ public final class TurretServos {
      */
     private double orReallyZero(int wire, double volts) {
         boolean zero = volts >= 0 && volts <= TurretAngle.UNPLUGGED;
-        if (zero && (lastVolts[wire] < 0.1 || lastVolts[wire] > 3.2)) return TurretAngle.UNPLUGGED + 0.001;
-        if (volts > TurretAngle.UNPLUGGED) lastVolts[wire] = volts;
+        boolean longAgo = !hasMoved && clock.seconds() - lastReal[wire] > HAND_SECONDS;
+        if (zero && !longAgo && (lastVolts[wire] < 0.1 || lastVolts[wire] > 3.2)) return TurretAngle.UNPLUGGED + 0.001;
+        if (volts > TurretAngle.UNPLUGGED) {
+            lastVolts[wire] = volts;
+            lastReal[wire] = clock.seconds();
+        }
         return volts;
     }
 
@@ -210,9 +223,23 @@ public final class TurretServos {
         return quit.isEmpty() && !quiet && finder.isSure();
     }
 
-    /** Somebody looked, and the turret really points where the screen says. */
-    public void someoneChecked() {
-        finder.someoneChecked();
+    /** Somebody looked, and says that the turret points at the front. False if the wires say that it can't be the front. */
+    public boolean someoneChecked() {
+        if (quiet || !finder.isGood()) {        // the wires can't tell us, so believe it, and start over
+            toldFront = true;
+            MatchMemory.turretDegrees = savedDegrees = 0;
+            SmallFile.save(FILE, 0);
+            started = false;
+        } else if (!finder.someoneChecked()) return false;
+        if (!finder.isSure()) forget();
+        return true;
+    }
+
+    /** What we knew before is only a guess now. */
+    private void forget() {
+        savedIsNew = false;
+        MatchMemory.turretSeenMillis = 0;
+        guess = Double.NaN;
     }
 
     /** False when it isn't sure, or it got stuck. Then the servos hold still. */
@@ -226,9 +253,15 @@ public final class TurretServos {
 
     /** What's wrong, for the Driver Station. Blank if nothing is. */
     public String getProblem() {
-        if (!quit.isEmpty()) return quit + " The whole robot turns to aim. Press STOP, point the turret to the front, and start again.";
+        if (!quit.isEmpty()) return quit + " It stays off, and the whole robot turns to aim. Press STOP, turn the turret to about 45 degrees left, and start again.";
+        if (toldFront) return "No signal from the turret's position wire. You said it points at the front, so it stays there and the whole robot turns to aim.";
+        if (quiet && !awake) return String.format(Locale.US, "NO SIGNAL FROM THE TURRET'S POSITION WIRE. Push its plug in, and turn the turret a bit. Still nothing? "
+                + "Then the whole robot turns to aim. I think the turret points %.0f degrees %s. If it doesn't, point it at the front and hold A for a second.",
+                Math.abs(getDegrees()), getDegrees() < 0 ? "RIGHT" : "LEFT");
         if (quiet) return "The turret's position wires say nothing, so it stays off and the whole robot turns to aim. Did their plug fall out?";
         if (pusher.isStuck()) return "The turret got a push and didn't turn. It's off, and the whole robot turns to aim. Is something in its way?";
+        // Nobody should reach into a robot that's running.
+        if (awake && finder.isGood() && !finder.isSure()) return "Not sure where the turret points, so it stays off and the whole robot turns to aim.";
         return finder.getProblem();
     }
 
@@ -240,10 +273,12 @@ public final class TurretServos {
         sincePushed.reset();
         // It was off for a while, or the other servo doesn't listen right now and holds this one back.
         if (seconds > 0.5 || !everyHub && pusher.isStuck()) pusher.reset();
+        // Nobody answered before PLAY. So keep it off, or it would start turning as soon as a hand turns it to where we can tell.
+        if (quit.isEmpty() && !hasMoved && !quiet && finder.isGood() && !finder.isSure()) quit("Not sure where the turret points.");
         if (!canTurn()) {
             // Twice in a row without getting anywhere: then the wire sticks, and every try would turn it farther than we know.
             if (pusher.isStuck() && !wasStuck) {
-                if (Math.abs(getDegrees() - stuckDegrees) < 5) quit = "The turret got a push twice and didn't turn.";
+                if (Math.abs(getDegrees() - stuckDegrees) < 5) quit("The turret got a push twice and didn't turn.");
                 stuckDegrees = getDegrees();
             }
             wasStuck = pusher.isStuck();
@@ -268,7 +303,12 @@ public final class TurretServos {
             wrongWaySince = clock.seconds();            // it's getting slower, so it only rolls on from before
             wrongWaySpeed = Math.abs(getDegreesPerSecond());
         }
-        else if (clock.seconds() - wrongWaySince > WRONG_WAY_SECONDS) quit = "The turret turned the wrong way. Run Turret Tune again.";
+        else if (clock.seconds() - wrongWaySince > WRONG_WAY_SECONDS) quit("The turret turned the wrong way. Run Turret Tune again.");
+    }
+
+    private void quit(String why) {
+        quit = why;
+        MatchMemory.turretSeenMillis = 0;       // now somebody turns it by hand, so the next program shouldn't trust what we knew
     }
 
     /** The power that turns it this fast, in degrees per second. */

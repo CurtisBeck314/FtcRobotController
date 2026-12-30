@@ -119,6 +119,17 @@ public final class Broken {
     /** The robot gets turned off, so this program forgets everything that isn't in a file. */
     static void robotOff(Class<?> program, String... fields) { try { for (String name : fields) { java.lang.reflect.Field x = program.getDeclaredField(name); x.setAccessible(true); if (x.getType() == int.class) x.setInt(null, 0); else x.setDouble(null, 0); } } catch (Exception e) { throw new RuntimeException(e); } }
     static void nap(int millis) { try { Thread.sleep(millis); } catch (InterruptedException e) { } }
+    /** Our robot in front of the hive, with the turret here, and what the last program knew about it this many milliseconds ago. */
+    static void turretAt(double at, double known, long millisAgo) {
+        reset(); p = newRobot(63); m = new Match(p); p.place(-45, -30, 40); p.pinpoint.knowsWhereWeAre(); p.onBoard = 4; p.weight = -1000; MatchMemory.savedAtMillis = System.currentTimeMillis(); MatchMemory.alliance = Alliance.RED; MatchMemory.pose = Pose.degrees(-45, -30, 40); MatchMemory.poseGood = true; MatchMemory.ballsOnBoard = 4; MatchMemory.hiveUp = HiveSide.AUDIENCE; MatchMemory.hiveWeight = -1000;
+        p.gears.setTurret(at); MatchMemory.turretDegrees = known; MatchMemory.turretSeenMillis = System.currentTimeMillis() - millisAgo;
+    }
+    static void initFor(double seconds) { double end = p.world.t + seconds; while (p.world.t < end) m.initStep(); }
+    static boolean cable() { return p.broken.toString().contains("cable"); }
+    static void playAndMash(int seed) { m.start(); run(0.2, null); pressA(); run(5, null); Random random = new Random(seed); for (int i = 0; i < 25; i++) { mash(m.pad1, random); run(0.3, null); } }
+    /** During INIT. */
+    static void holdA(double seconds) { double end = p.world.t + seconds; m.pad1.a = true; while (p.world.t < end) m.initStep(); m.pad1.a = false; for (int i = 0; i < 10; i++) m.initStep(); }
+    static void byHand(double to) { for (int i = 0; i < 450 && Math.abs(to - p.gears.turret()) > 0.5; i++) { p.gears.hand = -2 * Math.max(-90, Math.min(90, 5 * (to - p.gears.turret()))); m.initStep(); } p.gears.hand = 0; for (int i = 0; i < 15; i++) m.initStep(); }
     static void pressA() { press(b -> m.pad1.a = b); }
     static void pressB() { press(b -> m.pad1.b = b); }
     static void pressX() { press(b -> m.pad1.x = b); }
@@ -478,13 +489,13 @@ public final class Broken {
             for (double at : new double[]{-60, -30, -5, 0, 30, 60, 120, 165}) for (boolean saved : new boolean[]{true, false}) {
                 boolean canTell = at > 10 && at < 80; double[] moved = {0};       // the file is old, so then it's only a guess, but good enough to turn the robot by
                 teleOp(61, true, -45, -30, 40, 4, () -> { p.gears.setTurret(at); MatchMemory.turretDegrees = Double.NaN; MatchMemory.turretSeenMillis = 0; if (saved) SmallFile.save("turret-angle.txt", at); try { Thread.sleep(250); } catch (InterruptedException e) { } });
-                boolean asks = m.says("WHERE DOES THE TURRET POINT"); double before = p.gears.turret(); pressA(); run(7, t -> moved[0] = Math.max(moved[0], Math.abs(p.gears.turret() - before)));
+                boolean asks = m.says("Not sure where the turret points"); double before = p.gears.turret(); pressA(); run(7, t -> moved[0] = Math.max(moved[0], Math.abs(p.gears.turret() - before)));
                 check(f("New battery, turret at %.0f, %s", at, saved ? "angle saved" : "nothing saved"), (canTell ? !asks : asks && moved[0] < 1) && (!canTell && !saved && Math.abs(at) > 90 || p.shot == 4 && p.hits >= 3) && isSafe(), (asks ? "asks, " : "") + f("turned %.0f, ", moved[0]) + score() + danger()); m.stop();
             }
         });
         scenes.put("Somebody turned the turret by hand", () -> { if (!hasServos) return;
             for (double at : new double[]{95, 120, 150, 175, -60, -5, 100}) for (int way = 0; way < 4; way++) {
-                // 0: nobody does anything. 1: hold A with the turret at the front. 2: turn it to 45 left. 3: hold A without looking (nothing we can do then, but it was at the front half)
+                // 0: nobody does anything. 1: hold A with the turret at the front. 2: turn it to 45 left. 3: hold A without looking (far from the front it doesn't count, because the volts say so)
                 if (way == 3 && Math.abs(at) > 90) continue; double t0; boolean wasSaved = at != 100; int how = way;
                 reset(); p = newRobot(63); m = new Match(p); p.place(-45, -30, 40); p.pinpoint.knowsWhereWeAre(); p.onBoard = 4; p.weight = -1000; MatchMemory.savedAtMillis = System.currentTimeMillis(); MatchMemory.alliance = Alliance.RED; MatchMemory.pose = Pose.degrees(-45, -30, 40); MatchMemory.poseGood = true; MatchMemory.ballsOnBoard = 4; MatchMemory.hiveUp = HiveSide.AUDIENCE; MatchMemory.hiveWeight = -1000;
                 p.gears.setTurret(at); MatchMemory.turretDegrees = wasSaved ? at > 90 ? at - 178 : 0 : Double.NaN; MatchMemory.turretSeenMillis = System.currentTimeMillis() - 100000;
@@ -492,9 +503,80 @@ public final class Broken {
                 if (how == 1 || how == 2) { for (int i = 0; i < 450 && Math.abs(to - p.gears.turret()) > 0.5; i++) { p.gears.hand = -2 * Math.max(-90, Math.min(90, 5 * (to - p.gears.turret()))); m.initStep(); } p.gears.hand = 0; for (int i = 0; i < 15; i++) m.initStep(); }
                 boolean gone = !m.says("WHERE DOES THE TURRET POINT"); if (how == 1 || how == 3) { m.pad1.a = true; for (int i = 0; i < 65; i++) m.initStep(); m.pad1.a = false; for (int i = 0; i < 10; i++) m.initStep(); } boolean known = !m.says("WHERE DOES THE TURRET POINT"); double off = Math.toDegrees(r.turret.getAngle()) - p.gears.turret();
                 m.start(); run(0.2, null); pressA(); run(6, null); Random random = new Random(5); for (int i = 0; i < 40; i++) { mash(m.pad1, random); run(0.3, null); }
-                check(f("Turret turned by hand to %.0f, %s", at, new String[]{"nobody answers", "to the front and hold A", "to 45 left", "hold A"}[how]), asked && (how == 0 ? !known : known && Math.abs(off) < 3) && (how != 2 || gone) && !String.join(" ", p.broken).contains("cable"), f("asked %s, gone %s, known %s, off by %.0f, %s", asked, gone, known, off, score()) + p.broken); m.stop();
+                check(f("Turret turned by hand to %.0f, %s", at, new String[]{"nobody answers", "to the front and hold A", "to 45 left", "hold A"}[how]), asked && (how == 0 || how == 3 && Math.abs(at) > 25 ? !known : known && Math.abs(off) < 3) && (how != 2 || gone) && !String.join(" ", p.broken).contains("cable"), f("asked %s, gone %s, known %s, off by %.0f, %s", asked, gone, known, off, score()) + p.broken); m.stop();
             }
         });
+        scenes.put("The turret in INIT", () -> { if (!hasServos) return;
+            // A program that never turns the turret: A is just a button there, and nobody gets asked about the turret
+            com.qualcomm.robotcore.eventloop.opmode.OpMode[] others = {new DriveCheck(), new CountShots(), new OneBallButtons(), new FilmShots(), new PositionCheck(), new ShooterTuner(), new CountIntake(), new FeedStudy()};
+            for (com.qualcomm.robotcore.eventloop.opmode.OpMode other : others) for (double at : new double[]{170, 5}) {
+                turretAt(at, Double.NaN, 100000); m.init(other, 1, null); boolean asked = m.says("WHERE DOES"); holdA(1.5); m.start(); run(0.2, null); m.stop(); double knows = MatchMemory.turretDegrees;
+                p.pinpoint.knowsWhereWeAre(); m = new Match(p); m.init(new MainTeleOp(), 1, null); boolean asks = m.says("WHERE DOES"); m.start(); run(0.2, null); pressA(); run(4, null);
+                check("Holding A in " + other.getClass().getSimpleName() + f(" doesn't tell the turret anything (it's at %.0f)", at), !asked && asks && Double.isNaN(knows) && !p.broken.toString().contains("cable"), f("asked %s, then TeleOp asks %s, saved %.0f ", asked, asks, knows) + p.broken); m.stop();
+            }
+            // From Auto to TeleOp, and the driver's thumb is on A already
+            for (double at : new double[]{160, 100, 45, 10, -20, -70}) {
+                turretAt(at, at, 5000); m.init(new MainTeleOp(), 1, null); boolean asked = m.says("WHERE DOES"); r = Bot.of(m.op); holdA(3); boolean asks = m.says("WHERE DOES"); double thinks = Math.toDegrees(r.turret.getAngle()); m.start(); run(0.2, null); pressA(); run(5, null); Random random = new Random(7); for (int i = 0; i < 30; i++) { mash(m.pad1, random); run(0.3, null); }
+                check(f("A held for 3 seconds before TeleOp, turret at %.0f", at), !asked && asks == (at > 155) && Math.abs(thinks - at) < 3 && !p.broken.toString().contains("cable"), f("asked %s, asks %s, thinks %.0f ", asked, asks, thinks) + p.broken); m.stop();
+            }
+            // The robot is sure and wrong, because a hand turned the turret half a turn just now. Holding A makes it ask, and then both answers work
+            for (int how = 0; how < 3; how++) {
+                turretAt(-15, 165, 3000); m.init(new MainTeleOp(), 1, null); r = Bot.of(m.op); boolean wrong = r.turret.getAngle() > 2; holdA(1.5); boolean asks = m.says("WHERE DOES"); if (how == 1) holdA(1.5); if (how == 2) byHand(45); boolean known = !m.says("WHERE DOES"); double off = Math.toDegrees(r.turret.getAngle()) - p.gears.turret();
+                m.start(); run(0.2, null); pressA(); run(5, null); Random random = new Random(8); for (int i = 0; i < 30; i++) { mash(m.pad1, random); run(0.3, null); }
+                check("Sure and wrong, hold A, " + new String[]{"nobody answers", "hold A again", "turn it to 45 left"}[how], wrong && asks && known == (how > 0) && (how == 0 || Math.abs(off) < 3) && !p.broken.toString().contains("cable"), f("wrong %s, asks %s, known %s, off by %.0f ", wrong, asks, known, off) + p.broken); m.stop();
+            }
+            // The position wire says nothing at all
+            for (double at : new double[]{45, -10, 120}) for (int how = 0; how < 4; how++) {
+                // 0: nobody does anything. 1: to the front, hold A. 2: and then the plug goes in. 3: the plug goes in first
+                turretAt(at, at, how % 2 == 0 ? 100000 : 5000); p.gears.wires = false; m.init(new MainTeleOp(), 1, null); r = Bot.of(m.op); boolean says = m.says("NO SIGNAL FROM THE TURRET"), told = true, known = false; double thought = Math.toDegrees(r.turret.getAngle());
+                if (how == 1 || how == 2) { byHand(0); holdA(1.5); told = m.says("You said it points at the front") && !m.says("NO SIGNAL FROM"); } if (how > 1) { p.gears.wires = true; for (int i = 0; i < 30; i++) m.initStep(); known = !m.says("WHERE DOES"); } double off = Math.toDegrees(r.turret.getAngle()) - p.gears.turret();
+                m.start(); run(0.2, null); pressA(); run(8, null);
+                check(f("No signal from the wire, turret at %.0f, ", at) + new String[]{"nobody does anything", "to the front and hold A", "hold A, then the plug goes in", "the plug goes in"}[how], says && told && Math.abs(thought - at) < 3 && Math.abs(off) < 3 && (how < 3 || known == (at == 45)) && p.shot == 4 && p.hits >= 3 && !p.broken.toString().contains("cable"), f("says %s, told %s, known %s, thought %.0f, off by %.0f, ", says, told, known, thought, off) + score() + p.broken); m.stop();
+            }
+        });
+        scenes.put("The turret in INIT, attacked", () -> { if (!hasServos) return;
+            // The wire is dead or falls out, a hand turns the turret about half a turn, and then the plug goes in
+            double[][] turned = {{160, -10}, {160, -25}, {165, -14}, {150, -35}, {-60, 120}, {-10, 165}, {-20, 155}, {100, -70}};
+            for (int when = 0; when < 2; when++) for (double[] c : turned) {
+                turretAt(c[0], c[0], 5000); if (when == 0) p.gears.wires = false; m.init(new MainTeleOp(), 1, null); r = Bot.of(m.op); p.gears.wires = false; initFor(0.3); byHand(c[1]); initFor(1); p.gears.wires = true; initFor(0.5); boolean asks = m.says("WHERE DOES");
+                playAndMash(9); check(f("The plug is out %s, the turret goes from %.0f to %.0f, then the plug goes in", when == 0 ? "from the start" : "for a while", c[0], c[1]), asks && !cable(), "asks " + asks + p.broken); m.stop();
+            }
+            // A was down before INIT started. It has to be let go once
+            for (double at : new double[]{165, 0}) for (boolean saved : new boolean[]{true, false}) {
+                turretAt(at, saved ? at : Double.NaN, 100000); m.pad1.a = true; m.init(new MainTeleOp(), 1.5, null); boolean asks = m.says("WHERE DOES"); m.pad1.a = false; initFor(0.1); r = Bot.of(m.op); if (at == 0) holdA(1.5); boolean known = !m.says("WHERE DOES");
+                playAndMash(10); check(f("A was down before INIT, turret at %.0f, %s", at, saved ? "angle saved" : "nothing saved"), asks && known == (at == 0) && !cable(), "asks " + asks + ", known " + known + p.broken); m.stop();
+            }
+            // The hub doesn't answer for a moment while it isn't sure. The question stays, and so does the best guess
+            for (double at : new double[]{100, 160, -60}) for (double q : new double[]{0.1, 0.3, 0.9}) for (int when = 0; when < 2; when++) {
+                turretAt(at, at, 100000); m.init(new MainTeleOp(), 1, null); r = Bot.of(m.op); if (when == 0) { p.hub.silence(q); initFor(q + 0.5); } boolean asks = m.says("WHERE DOES"); m.start(); run(0.2, null); if (when == 1) { p.hub.silence(q); run(q + 0.3, null); } double off = Math.toDegrees(r.turret.getAngle()) - p.gears.turret(); boolean says = m.says("Not sure where the turret points");
+                pressA(); run(8, null); check(f("Not sure at %.0f, and the hub is quiet for %.1f s %s", at, q, when == 0 ? "in INIT" : "after PLAY"), asks && says && Math.abs(off) < 3 && p.shot == 4 && p.hits >= 3, f("asks %s, says %s, off by %.0f, ", asks, says, off) + score()); m.stop();
+            }
+            // The plug falls out right where 3.3 volts turns into 0
+            for (double at : new double[]{99, 100, 101, -80, -81}) for (double to : new double[]{0, -60, 160}) {
+                turretAt(at, at, 5000); m.init(new MainTeleOp(), 1, null); r = Bot.of(m.op); p.gears.wires = false; initFor(1.5); boolean says = m.says("NO SIGNAL"); byHand(to); if (to == 0) holdA(1.5); double off = Math.toDegrees(r.turret.getAngle()) - p.gears.turret();
+                playAndMash(11); check(f("The plug falls out at %.0f, and a hand turns it to %.0f", at, to), says && (to != 0 || Math.abs(off) < 3) && !cable(), f("says %s, off by %.0f ", says, off) + p.broken); m.stop();
+            }
+            // Nobody answered before PLAY. Then it stays off, also when a hand turns it to where the robot could tell, and it doesn't ask for hands or for A
+            for (double at : new double[]{0, 160}) {
+                turretAt(at, Double.NaN, 100000); m.init(new MainTeleOp(), 1, null); m.start(); run(0.5, null); boolean clean = !m.says("hold A") && !m.says("by hand") && m.says("Not sure where the turret points"); double[] most = {0};
+                double t0 = p.world.t; run(4, t -> { p.gears.hand = -2 * Math.max(-60, Math.min(60, 5 * (45 - p.gears.turret()))); most[0] = Math.max(most[0], Math.abs(p.spinners[1].power)); }); p.gears.hand = 0; pressA(); run(5, t -> most[0] = Math.max(most[0], Math.abs(p.spinners[1].power)));
+                check(f("PLAY without an answer, turret at %.0f, then a hand turns it", at), clean && most[0] == 0 && p.shot == 4 && p.hits >= 3, f("most power %.2f, at %.0f, ", most[0], p.gears.turret()) + score() + m.screen); m.stop();
+            }
+            // A is held while somebody else still turns the turret to the front. And with a gear that slipped, it says that A didn't count
+            turretAt(100, Double.NaN, 100000); m.init(new MainTeleOp(), 1, null); m.pad1.a = true; initFor(1.5); boolean no = m.says("A DIDN'T COUNT"); byHand(0); initFor(0.3); m.pad1.a = false; initFor(0.1); check("A is held before the turret gets to the front", no && !m.says("WHERE DOES"), "" + m.screen); m.stop();
+            // The last program is a while ago. From Auto to TeleOp takes less than 10 seconds
+            for (int seconds : new int[]{9, 14}) { turretAt(-15, 165, 1000L * seconds); m.init(new MainTeleOp(), 1, null); check("The last program ended " + seconds + " seconds ago, " + (seconds < 10 ? "so it believes the angle" : "so it asks"), m.says("WHERE DOES") == seconds > 10, "" + m.screen); m.stop(); }
+            // It quit. Somebody turns it by hand and starts again right away
+            for (double hand : new double[]{-15, 45}) { double to = hand; turretAt(100, 100, 3000); boolean was = Settings.Names.TURRET_SPIN_2_REVERSED; Settings.Names.TURRET_SPIN_2_REVERSED = !was; m.init(new MainTeleOp(), 1, null); m.start(); run(0.1, null); pressA(); run(3, null); Settings.Names.TURRET_SPIN_2_REVERSED = was; boolean quit = m.says("whole robot turns to aim"); m.stop();
+                double left = p.gears.turret(); to = to < 0 ? left - 180 : to; p.gears.setTurret(to); p.broken.clear(); m = new Match(p); m.init(new MainTeleOp(), 1, null); boolean asks = m.says("WHERE DOES"); playAndMash(12); check(f("It gave up, a hand turns it to %.0f, and TeleOp starts again", to), quit && asks == (to < 0) && !cable(), f("quit %s, asks %s, was %s, left at %.0f ", quit, asks, was, left) + p.broken); m.stop(); }
+        });
+        scenes.put("8 Shot Tuner says what to do", () -> {
+            for (boolean wheel : new boolean[]{false, true}) { if (!wheel && !hasServos) continue;
+                turretAt(45, 45, 5000); p.place(-12.75, -58, 90); m.init(new TuneShots(), 1, null); m.start(); run(0.2, null); if (wheel) p.world.battery.restVolts = 6.5; else p.gears.jammed = true; pressA(); run(10, null);
+                check("8 Shot Tuner, " + (wheel ? "the wheel is too slow" : "the turret is stuck"), m.says(wheel ? "The wheel didn't get up to speed in time. Press A to try again. Twice in a row? Then run 2 Shooter Tuner." : "The turret is off, and it doesn't point where it should. Press STOP") && p.shot == 0, "" + m.screen); m.stop();
+            }
+        });
+        scenes.put("Auto's INIT words", () -> { reset(); p = newRobot(64); m = new Match(p); p.place(-12.75, -58, 90); m.init(new MainAuto(), 0.5, null); check("Auto asks for a turret facing the front only if it isn't our servo", m.says("robot touching the wall") && m.says("turret facing the front?") != hasServos, "" + m.screen); m.stop(); });
         scenes.put("Servo turret, wild driving", () -> { if (!hasServos) return;
             for (int seed = 0; seed < 6; seed++) { PretendRobot.layout = 1; teleOp(70 + seed, true, -45, -30, 40, 4, null); Random random = new Random(seed); int late = 0; double[] far = {0, 0};
                 for (int i = 0; i < 150; i++) { mash(m.pad1, random); if (i % 25 == 12) (seed % 2 == 1 ? p.hub2 : p.hub).silence(seed % 2 == 1 ? 0.2 + 0.3 * random.nextDouble() : 0.05 + 0.25 * random.nextDouble()); run(0.4, t -> { far[0] = Math.min(far[0], p.gears.turret()); far[1] = Math.max(far[1], p.gears.turret()); }); }

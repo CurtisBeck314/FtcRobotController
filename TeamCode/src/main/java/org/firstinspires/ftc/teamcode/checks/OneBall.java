@@ -161,6 +161,7 @@ abstract class OneBall extends OpMode {
     @Override
     public void init() {
         robot = new Robot(hardwareMap, name);
+        robot.turret.leaveAlone();
         robot.balls.setOnBoard(0);
         telemetry.setMsTransmissionInterval(100);
         load();

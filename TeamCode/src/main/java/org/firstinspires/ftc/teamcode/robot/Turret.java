@@ -40,6 +40,7 @@ public final class Turret {
     private double outOfReach;
     private double servoSent = -1;
     private boolean asked;                  // a program has asked for an angle
+    private boolean leftAlone;              // this program never turns it
     private boolean broken;                 // pushing, but the encoder doesn't move
     private boolean lost;                   // the encoder jumped to 0, so we can't tell where the turret points
     private double restartedAt;             // what the encoder said before we thought the robot restarted. 0 if it didn't
@@ -101,10 +102,23 @@ public final class Turret {
         }
     }
 
-    /** The turret is facing the front right now. (Our servos know that by themselves. They only ask when they aren't sure.) */
-    public void setFrontHere() {
-        if (spinners != null) spinners.someoneChecked();
-        if (motor == null) return;
+    /** For a program that never turns our turret. Then it doesn't matter where it points, so don't ask, and A is just a button. */
+    public void leaveAlone() {
+        leftAlone = spinners != null;
+    }
+
+    public boolean isLeftAlone() {
+        return leftAlone;
+    }
+
+    /**
+     * The turret is facing the front right now. (Our servos know that by themselves. They only ask when they aren't sure.)
+     *
+     * @return true if that settled it. False to call this again while A is still held
+     */
+    public boolean setFrontHere() {
+        if (spinners != null) return spinners.someoneChecked();
+        if (motor == null) return true;
         frontTicks = motor.getTicks();
         MatchMemory.turretFrontTicks = frontTicks;
         MatchMemory.turretLastTicks = frontTicks;
@@ -115,6 +129,7 @@ public final class Turret {
         angle = 0;
         broken = false;
         lost = false;
+        return false;
     }
 
     /** It might not be broken after all, because its hub was gone for a while. If it is, we'll find out again. */
@@ -318,6 +333,7 @@ public final class Turret {
 
     /** What's wrong with it, for the Driver Station. Blank if it's fine. */
     public String getProblem() {
+        if (leftAlone) return "";
         if (spinners != null) return spinners.getProblem();
         return isBroken() ? "The turret isn't moving, or its encoder stopped or started over. It's off, and the whole robot turns to aim. " + frontProblem : frontProblem;
     }

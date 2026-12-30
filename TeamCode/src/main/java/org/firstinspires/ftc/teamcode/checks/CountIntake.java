@@ -58,6 +58,7 @@ public class CountIntake extends OpMode {
     @Override
     public void init() {
         robot = new Robot(hardwareMap, "Count Intake");
+        robot.turret.leaveAlone();
         numberBefore = Settings.Counting.AMPS_PER_BALL;
         robot.balls.setOnBoard(0);
         telemetry.setMsTransmissionInterval(100);

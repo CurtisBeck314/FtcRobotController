@@ -163,6 +163,7 @@ public class FeedStudy extends OpMode {
     @Override
     public void init() {
         robot = new Robot(hardwareMap, name);
+        robot.turret.leaveAlone();
         double[] saved = roundFile == null ? null : SmallFile.load(roundFile, 2);
         if (saved != null && saved[0] < rounds.length && Math.abs(System.currentTimeMillis() - saved[1]) < 14 * 3600e3) round = (int) saved[0];
         robot.balls.setOnBoard(0);

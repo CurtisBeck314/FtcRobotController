@@ -142,9 +142,11 @@ public final class TurretAngle {
      */
     public void afterSilence(double time, double volts1, double volts2, double from, double to) {
         if (!started) return;
-        boolean before = sure;
+        if (!sure) {            // then the servos were off, so it's still about where we guessed
+            start(time, volts1, volts2, angle, false);
+            return;
+        }
         begin(time, volts1, volts2, Math.min(from, to) - 15, Math.max(from, to) + 15, Double.NaN);
-        sure &= before;
     }
 
     /** Works out where the turret is, if it can only be between `low` and `high`. */
@@ -158,6 +160,7 @@ public final class TurretAngle {
         one.looseSince = two.looseSince = -1;
         if (!isPlugged(volts1)) one.broken = true;
         if (!hasTwo || !isPlugged(volts2)) two.broken = true;
+        if (saved >= low && saved <= high) angle = saved;       // still our best guess if no wire says anything
         if (one.broken && two.broken) { quit("The turret position wire gives no voltage. Turn the turret a little by hand. Still nothing? Then the servo has no power, or the wire is loose."); return; }
         Wire use = one.broken ? two : one;
         double volts = one.broken ? volts2 : volts1;
@@ -181,19 +184,26 @@ public final class TurretAngle {
             difference = one.angle - two.angle;
             if (Math.abs(difference) > MOST_APART) { quit("The two turret position wires disagree. Run Turret Tune again."); return; }
         }
-        problem = sure ? "" : "WHERE DOES THE TURRET POINT? Turn it by hand to about 45 degrees LEFT of the front, until this goes away. "
-                + "(Or point it at the front, look that it really does, and hold A for a second.)";
+        problem = sure ? "" : QUESTION;
     }
 
-    /** Somebody looked, and the turret really points at the front, or at least into the front half. */
-    public void someoneChecked() {
-        if (!started || !good) return;
+    private static final String QUESTION = "WHERE DOES THE TURRET POINT? Turn it by hand to about 45 degrees LEFT of the front, until this goes away. "
+            + "(Or point it at the front, look that it really does, and hold A for a second.)";
+
+    /** Somebody looked, and says that the turret points at the front. False if the voltage says that it can't be the front. */
+    public boolean someoneChecked() {
+        if (!started || !good) return false;
         double front = Math.IEEEremainder(angle, DEGREES_PER_SERVO_TURN);       // our guess could be half a turn off
-        // Sure means there's a good reason for it. Then only a turret that's really close to the front can prove us wrong.
-        if (sure && Math.abs(front) > 25) return;
-        goTo(front);
-        sure = true;
-        problem = "";
+        if (Math.abs(front) > 25) {
+            if (!sure) problem = QUESTION + " A DIDN'T COUNT, because the position wire says this isn't the front. If it really is, run Turret Tune again.";
+            return false;
+        }
+        // We were sure that it points at the back? Then one of us is wrong, or A was only held by accident. So ask.
+        boolean surprise = sure && Math.abs(front - angle) > 1;
+        if (!surprise) goTo(front);
+        sure = !surprise;
+        problem = sure ? "" : QUESTION;
+        return true;
     }
 
     /** The same voltage, but another half turn. */

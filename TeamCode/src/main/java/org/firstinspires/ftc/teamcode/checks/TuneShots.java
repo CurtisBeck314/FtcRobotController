@@ -80,7 +80,7 @@ public class TuneShots extends OpMode {
     @Override
     public void init_loop() {
         telemetry.addLine("Safety glasses on. Back flat on the wall, straight out from the raised opening.\n"
-                + (robot.turret.isMissing() ? "Is the turret facing the front?" : "THE TURRET MOVES when you press PLAY."));
+                + (robot.turret.isMissing() ? "Is the turret facing the front?" : robot.turret.canTurn() ? "THE TURRET MOVES when you press PLAY." : ""));
         robot.initTask(gamepad1, telemetry);
     }
 
@@ -103,7 +103,7 @@ public class TuneShots extends OpMode {
 
         robot.setFeedSoon(step == Step.SPIN_UP && inStep.seconds() > 3);    // so the trigger is already open when we start feeding
         robot.setFeedAnyway(step == Step.SHOOT);
-        robot.turret.setTarget(turretAngle() + Math.toRadians(Settings.Turret.TRIM_DEGREES), 0);
+        robot.turret.setTarget(turretAngle() + (robot.turret.canTurn() ? Math.toRadians(Settings.Turret.TRIM_DEGREES) : 0), 0);
 
         // The sticks drive slowly, but only between shots. So you can go to the next place without stopping the program.
         if (step == Step.SET_UP) robot.drivePowers(0.4 * Sticks.forward(gamepad1), 0.4 * Sticks.left(gamepad1), 0.4 * Sticks.turn(gamepad1));
@@ -135,9 +135,15 @@ public class TuneShots extends OpMode {
                 } else if (sinceNotReady.seconds() > 0.5) {
                     shotRpm = robot.now.wheelRpm;
                     goTo(Step.SHOOT);
+                } else if (inStep.seconds() > 9 && robot.now.wheelReady && robot.turret.isBroken()) {
+                    result = "The turret is off, and it doesn't point where it should. Press STOP, turn it to about 45 degrees left, and start again. "
+                            + "The screen says what's wrong with it.";
+                    goTo(Step.SET_UP);
                 } else if (inStep.seconds() > 9) {
-                    result = robot.now.wheelReady ? "The turret never got there. Run 7 Turret Check."
-                            : "The wheel never got up to speed. Run 2 Shooter Tuner.";
+                    result = (robot.now.wheelReady ? "The turret didn't get there in time." : "The wheel didn't get up to speed in time.")
+                            + " Press A to try again. Twice in a row? Then run "
+                            + (!robot.now.wheelReady ? "2 Shooter Tuner" : robot.turret.hasWires() ? "Turret Tune" : "7 Turret Check")
+                            + ". (After STOP this program starts over with 0 balls.)";
                     goTo(Step.SET_UP);
                 }
                 break;

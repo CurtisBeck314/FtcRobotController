@@ -66,6 +66,7 @@ public class CountShots extends OpMode {
     @Override
     public void init() {
         robot = new Robot(hardwareMap, "Count Shots");
+        robot.turret.leaveAlone();
         numberBefore = Settings.Counting.RPM_PER_BALL;
         speedBefore = Settings.Counting.AT_RPM;
         shotAt = Settings.Spots.STRAIGHT[0];
