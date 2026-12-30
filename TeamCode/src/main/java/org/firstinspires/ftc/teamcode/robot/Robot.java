@@ -127,7 +127,7 @@ public final class Robot {
         trigger = new Trigger(hardwareMap, problems);       // this closes it. Nothing else moves until START
         shooter = new Shooter(hardwareMap, problems);
         turret = new Turret(hardwareMap, problems);
-        if (turret.isMissing()) problems.add("Not using the turret, so the whole robot will turn to aim.");
+        if (turret.isMissing()) problems.add("Not using the turret, so the whole robot will turn to aim. Is the turret TIED TO THE FRONT? If it's loose, press STOP.");
 
         now.mode = programName;
         live.start(hardwareMap, programName);

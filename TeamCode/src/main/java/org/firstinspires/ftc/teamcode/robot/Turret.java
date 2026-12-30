@@ -181,6 +181,14 @@ public final class Turret {
         }
     }
 
+    /** Hold still right where it is, until somebody calls setTarget() again. */
+    public void holdStill() {
+        stop();
+        asked = false;
+        target = angle;
+        targetRate = 0;
+    }
+
     /** Nobody is updating the target right now, so stay at the last one. Don't keep going the way it was moving. */
     public void stopFollowing() {
         targetRate = 0;
@@ -238,7 +246,8 @@ public final class Turret {
         if (holdStill != null) holdStill.setPower(0);       // power 0 makes them hold still. Without it they're limp
         if (spinners != null) {
             if (asked) spinners.turnTo(Math.toDegrees(target), Math.toDegrees(targetRate));
-            else spinners.setPower(0);
+            else if (leftAlone) spinners.setPower(0);
+            else spinners.rest();
             return;
         }
         // If we can't tell where it points, the next program can't either. (With the turret left out, we don't know anything new.)

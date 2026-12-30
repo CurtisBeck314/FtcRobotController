@@ -54,6 +54,9 @@ public class TuneShots extends OpMode {
     private static final int BALLS_EACH = 6;
     /** It aims better after every ball, so by the end a few must have gone in. */
     private static final int FEWEST_IN = 3;
+    /** Right answers hardly ever ask for more. With LONG and SHORT mixed up it would go to 3900, and then a ball lands 17 feet away. */
+    private static final double MOST_RPM = 3400;
+    private static final double SURE_ENOUGH = 0.80;
 
     private Robot robot;
     private ShotTuner tuner;
@@ -68,7 +71,9 @@ public class TuneShots extends OpMode {
     private double askedRpm;
     private double shotRpm;                 // how fast the wheel was going just before the ball
     private int in;
+    private final int[][] saws = new int[2][3];     // {close, far}, and how many went in, long and short from there
     private String result = "";
+    private boolean stopped;                // circle was pressed, so the turret holds still too, until the next A
 
     @Override
     public void init() {
@@ -97,14 +102,19 @@ public class TuneShots extends OpMode {
         boolean down = gamepad1.dpadDownWasPressed();
         boolean left = gamepad1.dpadLeftWasPressed();
         boolean right = gamepad1.dpadRightWasPressed();
+        boolean y = gamepad1.yWasPressed(), start = gamepad1.startWasPressed();     // always ask, or a press during a shot counts later
         boolean a = gamepad1.aWasPressed() && !gamepad1.start;     // START + A is for connecting a gamepad
         if (gamepad1.xWasPressed() && robot.turret.canTurn()) Measured.set("Turret.TRIM_DEGREES", Settings.Turret.TRIM_DEGREES + 1);
         if (gamepad1.rightBumperWasPressed() && robot.turret.canTurn()) Measured.set("Turret.TRIM_DEGREES", Settings.Turret.TRIM_DEGREES - 1);
-        if (Robot.circleWasPressed(this)) goTo(Step.SET_UP);
+        if (Robot.circleWasPressed(this)) {
+            stopped = true;
+            if (step != Step.ASK) goTo(Step.SET_UP);        // in ASK the ball is out and the wheel is off already, so keep asking
+        }
 
         robot.setFeedSoon(step == Step.SPIN_UP && inStep.seconds() > 3);    // so the trigger is already open when we start feeding
         robot.setFeedAnyway(step == Step.SHOOT);
-        robot.turret.setTarget(turretAngle() + (robot.turret.canTurn() ? Math.toRadians(Settings.Turret.TRIM_DEGREES) : 0), 0);
+        if (stopped) robot.turret.holdStill();
+        else robot.turret.setTarget(turretAngle() + (robot.turret.canTurn() ? Math.toRadians(Settings.Turret.TRIM_DEGREES) : 0), 0);
 
         // The sticks drive slowly, but only between shots. So you can go to the next place without stopping the program.
         if (step == Step.SET_UP) robot.drivePowers(0.4 * Sticks.forward(gamepad1), 0.4 * Sticks.left(gamepad1), 0.4 * Sticks.turn(gamepad1));
@@ -113,15 +123,18 @@ public class TuneShots extends OpMode {
         switch (step) {
             case SET_UP:
                 robot.spin(0);
-                if (gamepad1.yWasPressed()) nextPlace();
+                if (y) nextPlace();
                 if (gamepad1.leftBumperWasPressed()) hiveOnRight = !hiveOnRight;
                 standDistance += (gamepad1.right_trigger - gamepad1.left_trigger) * 12 * robot.getDt();
                 standDistance = Math.max(35, Math.min(90, standDistance));
-                if (gamepad1.startWasPressed()) saveIfDone();
+                if (start) saveIfDone();
                 if (a) {
                     double[] spot = spot();
-                    askedRpm = tuner.nextRpm(spot[0], spot[1]);
+                    double wanted = tuner.nextRpm(spot[0], spot[1]);
+                    askedRpm = Math.min(MOST_RPM, wanted);
                     telemetry.speak("Shooting in three seconds. Stand clear.");
+                    stopped = false;
+                    result = wanted > MOST_RPM ? String.format(java.util.Locale.US, "It wants more than %.0f RPM. Are LONG and SHORT mixed up?", MOST_RPM) : "";
                     goTo(Step.SPIN_UP);
                 }
                 break;
@@ -129,21 +142,23 @@ public class TuneShots extends OpMode {
             case SPIN_UP:
                 robot.spin(inStep.seconds() > 3 ? askedRpm : 0);       // time to step back
                 if (!robot.now.wheelReady) sinceNotReady.reset();
-                if (!robot.turret.isMissing() && !robot.now.turretReady) sinceNotReady.reset();
+                boolean turretLate = !robot.turret.isMissing() && !robot.now.turretReady;
+                if (turretLate) sinceNotReady.reset();
                 if (sinceNotReady.seconds() > 0.5 && robot.shooter.getWheel().isEncoderDead()) {
                     result = "The shooter's encoder isn't moving, so I can't tell how fast the wheel is. Fix its wire first.";
                     goTo(Step.SET_UP);
                 } else if (sinceNotReady.seconds() > 0.5) {
                     shotRpm = robot.now.wheelRpm;
                     goTo(Step.SHOOT);
-                } else if (inStep.seconds() > 9 && robot.now.wheelReady && robot.turret.isBroken()) {
+                } else if (inStep.seconds() > 9 && turretLate && robot.turret.isBroken()) {
                     result = "The turret is off, and it doesn't point where it should. Press STOP, turn it to about 45 degrees left, and start again. "
                             + "The screen says what's wrong with it.";
                     goTo(Step.SET_UP);
                 } else if (inStep.seconds() > 9) {
-                    result = (robot.now.wheelReady ? "The turret didn't get there in time." : "The wheel didn't get up to speed in time.")
+                    turretLate &= robot.now.wheelReady;
+                    result = (turretLate ? "The turret didn't get there in time." : "The wheel didn't get up to speed in time.")
                             + " Press A to try again. Twice in a row? Then run "
-                            + (!robot.now.wheelReady ? "2 Shooter Tuner" : robot.turret.hasWires() ? "Turret Tune" : "7 Turret Check")
+                            + (!turretLate ? "2 Shooter Tuner" : robot.turret.hasWires() ? "Turret Tune" : "7 Turret Check")
                             + ". (After STOP this program starts over with 0 balls.)";
                     goTo(Step.SET_UP);
                 }
@@ -175,6 +190,7 @@ public class TuneShots extends OpMode {
         if (spot[0] < 48) near++;
         else far++;
         if (saw == ShotTuner.Saw.IN) in++;
+        saws[spot[0] < 48 ? 0 : 1][saw.ordinal()]++;
         result = String.format(java.util.Locale.US, "%d balls, %d in. Sure of %.0f%% from here.",
                 tuner.shots(), in, 100 * tuner.sureness(spot[0], spot[1]));
         // Only while we're still at the close place. In the corner, one more Y would switch to the practice stand.
@@ -197,6 +213,7 @@ public class TuneShots extends OpMode {
         Place skip = turnsToCorner() ? Place.DIAGONAL : Place.CORNER;
         do place = Place.values()[(place.ordinal() + 1) % Place.values().length];
         while (place == skip);
+        result = "";            // or it would still say to press Y
     }
 
     /**
@@ -258,7 +275,24 @@ public class TuneShots extends OpMode {
         }
         if (in < FEWEST_IN) {
             result = "NOT SAVED. Only " + in + " of " + tuner.shots() + " went in, so something's off. Were LONG and SHORT mixed up? "
-                    + "Shoot a few more, or press STOP and start over.";
+                    + "Then press STOP and start over, that's faster. If not, shoot a few more.";
+            return;
+        }
+        for (int k = 0; k < 2; k++) {
+            // All of them SHORT, even though it shot harder every time? Then they probably went long.
+            int most = Math.max(saws[k][ShotTuner.Saw.LONG.ordinal()], saws[k][ShotTuner.Saw.SHORT.ordinal()]);
+            if (most == saws[k][0] + saws[k][1] + saws[k][2]) {
+                result = "NOT SAVED. All " + most + " balls from the " + (k == 0 ? "close" : "far") + " place missed the same way. Were LONG and SHORT mixed up there? "
+                        + "Then press STOP and start over, that's faster. If not, shoot a few more there.";
+                return;
+            }
+        }
+        double[] wall = spotFor(Place.WALL, true), corner = spotFor(turnsToCorner() ? Place.CORNER : Place.DIAGONAL, true);
+        double close = tuner.sureness(wall[0], wall[1]), farther = tuner.sureness(corner[0], corner[1]);
+        if (Math.min(close, farther) < SURE_ENOUGH) {
+            result = String.format(java.util.Locale.US, "NOT SAVED. Sure of %.0f%% on the wall and %.0f%% in the corner, and it needs %.0f%%. "
+                    + "Shoot three more where it's lower, and press START again. Were LONG and SHORT mixed up? Then press STOP and start over.",
+                    100 * close, 100 * farther, 100 * SURE_ENOUGH);
             return;
         }
         save();
@@ -276,6 +310,8 @@ public class TuneShots extends OpMode {
         Measured.put("Shooter.SPEED_TRIM", 0);
         Measured.put("Aim.ballSpeedPerRpm", learned[0]);
         Measured.put("Aim.launchAngle", learned[1]);
+        Measured.put("Aim.ballSpeedOffset", 0);         // it learned the whole speed and the whole angle, so nothing from a film gets added
+        Measured.put("Aim.launchAnglePerRpm", 0);
         robot.rebuildAim();
 
         ShotTable table = ShotTable.fromPhysics();
@@ -326,6 +362,7 @@ public class TuneShots extends OpMode {
             default:
                 telemetry.addLine(step + "   B = stop");
         }
+        if (stopped && step == Step.SET_UP) telemetry.addLine("Stopped. Press A to go on.");
         if (!result.isEmpty()) telemetry.addLine(result);
         telemetry.addData("Wheel", "%.0f of %.0f RPM", robot.now.wheelRpm, robot.now.wheelTargetRpm);
         if (!robot.turret.canTurn()) telemetry.addLine("Do they all miss to the same side? Turn the turret a tiny bit by hand, and press D-pad left for those balls.");

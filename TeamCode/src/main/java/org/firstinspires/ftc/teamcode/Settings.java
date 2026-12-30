@@ -335,7 +335,7 @@ public final class Settings {
 
     /**
      * Turns the shooter. 0 degrees is the robot's front, and left is positive.
-     * The switch TURRET_AIM turns all of this off. Then the turret stays where it is, and the whole robot turns to aim.
+     * The switch TURRET_AIM turns all of this off. Then the turret turns to the front and stays there, and the whole robot turns to aim.
      */
     public static class Turret {
         /**

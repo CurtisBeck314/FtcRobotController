@@ -562,6 +562,12 @@ public final class Broken {
                 double t0 = p.world.t; run(4, t -> { p.gears.hand = -2 * Math.max(-60, Math.min(60, 5 * (45 - p.gears.turret()))); most[0] = Math.max(most[0], Math.abs(p.spinners[1].power)); }); p.gears.hand = 0; pressA(); run(5, t -> most[0] = Math.max(most[0], Math.abs(p.spinners[1].power)));
                 check(f("PLAY without an answer, turret at %.0f, then a hand turns it", at), clean && most[0] == 0 && p.shot == 4 && p.hits >= 3, f("most power %.2f, at %.0f, ", most[0], p.gears.turret()) + score() + m.screen); m.stop();
             }
+            // The same, but the robot doesn't know where it is either. So nothing asks for the turret until somebody sets the position, and then it must not start to turn
+            for (double at : new double[]{0, 160}) {
+                turretAt(at, Double.NaN, 100000); MatchMemory.poseGood = false; m.init(new MainTeleOp(), 1, null); r = Bot.of(m.op); m.start(); run(0.5, null); boolean clean = m.says("Not sure where the turret points"); double[] most = {0};
+                run(4, t -> { p.gears.hand = -2 * Math.max(-60, Math.min(60, 5 * (45 - p.gears.turret()))); most[0] = Math.max(most[0], Math.abs(p.spinners[1].power)); }); p.gears.hand = 0; r.position.moveTo(Pose.degrees(-45, -30, 40)); run(3, t -> most[0] = Math.max(most[0], Math.abs(p.spinners[1].power)));
+                check(f("PLAY without an answer and without a position, turret at %.0f. A hand turns it, and then the position gets set", at), clean && most[0] == 0, f("says it %s, most power %.2f, at %.0f, ", clean, most[0], p.gears.turret()) + m.screen); m.stop();
+            }
             // A is held while somebody else still turns the turret to the front. And with a gear that slipped, it says that A didn't count
             turretAt(100, Double.NaN, 100000); m.init(new MainTeleOp(), 1, null); m.pad1.a = true; initFor(1.5); boolean no = m.says("A DIDN'T COUNT"); byHand(0); initFor(0.3); m.pad1.a = false; initFor(0.1); check("A is held before the turret gets to the front", no && !m.says("WHERE DOES"), "" + m.screen); m.stop();
             // The last program is a while ago. From Auto to TeleOp takes less than 10 seconds
@@ -575,6 +581,24 @@ public final class Broken {
                 turretAt(45, 45, 5000); p.place(-12.75, -58, 90); m.init(new TuneShots(), 1, null); m.start(); run(0.2, null); if (wheel) p.world.battery.restVolts = 6.5; else p.gears.jammed = true; pressA(); run(10, null);
                 check("8 Shot Tuner, " + (wheel ? "the wheel is too slow" : "the turret is stuck"), m.says(wheel ? "The wheel didn't get up to speed in time. Press A to try again. Twice in a row? Then run 2 Shooter Tuner." : "The turret is off, and it doesn't point where it should. Press STOP") && p.shot == 0, "" + m.screen); m.stop();
             }
+        });
+        scenes.put("8 Shot Tuner, circle", () -> { if (!hasServos) return;
+            // Circle holds the turret still too, wherever it is, until the next A
+            for (double at : new double[]{60, -60, 150}) for (double after : new double[]{0.08, 0.15}) for (boolean second : new boolean[]{false, true}) {
+                turretAt(at, at, 5000); p.onBoard = 1; p.place(-12.75, -58, 90); m.init(new TuneShots(), 1, null); m.start(); run(after, null); press(b -> { if (second) m.pad2.b = b; else m.pad1.b = b; }); run(0.4, null); double there = p.gears.turret(); double[] most = {0};
+                run(3, t -> most[0] = Math.max(most[0], Math.abs(p.spinners[1].power))); double moved = Math.abs(p.gears.turret() - there); boolean said = m.says("Stopped. Press A"); pressA(); m.runUntil(15, () -> m.says("WHAT DID IT DO")); run(1, null);
+                check(f("8 Shot Tuner, turret at %.0f, circle after %.2f s%s: it stays where it is, and A goes on", at, after, second ? " on gamepad 2" : ""), Math.abs(there) > 5 && most[0] == 0 && moved < 1 && said && !m.says("Stopped. Press A") && m.says("WHAT DID IT DO") && Math.abs(p.gears.turret()) < 4, f("stopped at %.0f, moved %.1f, power %.2f, said %s, then at %.0f, shot %d ", there, moved, most[0], said, p.gears.turret(), p.shot) + m.screen); m.stop();
+            }
+        });
+        scenes.put("8 Shot Tuner, the wheel wobbles", () -> { if (hasServos || hasTurret) return;
+            // It's never steady for half a second, but it's just right at the moment we give up. That isn't the turret's fault
+            double was = Settings.Shooter.READY_RPM; int gaveUp = 0; String bad = "";
+            for (int seed = 0; seed < 8; seed++) {
+                reset(); p = newRobot(70 + seed); m = new Match(p); p.place(-12.75, -58, 90); m.init(new TuneShots(), 1, null); m.start(); run(0.2, null); Robot robot = Bot.of(m.op); pressA(); double t0 = p.world.t;
+                int shift = seed; run(10, t -> Settings.Shooter.READY_RPM = (p.world.t - t0 + 0.04 * shift) % 0.3 < 0.06 ? 0 : 400);
+                if (m.says("Press A to try again")) gaveUp++; if (m.says("The turret")) bad += seed + ": " + m.screen; m.stop();
+            }
+            Settings.Shooter.READY_RPM = was; check("8 Shot Tuner without a turret never blames the turret when the wheel wobbles", gaveUp == 8 && bad.isEmpty(), gaveUp + " of 8 gave up. " + bad);
         });
         scenes.put("Auto's INIT words", () -> { reset(); p = newRobot(64); m = new Match(p); p.place(-12.75, -58, 90); m.init(new MainAuto(), 0.5, null); check("Auto asks for a turret facing the front only if it isn't our servo", m.says("robot touching the wall") && m.says("turret facing the front?") != hasServos, "" + m.screen); m.stop(); });
         scenes.put("Servo turret, wild driving", () -> { if (!hasServos) return;

@@ -102,6 +102,21 @@ public class Tune {
             robot(seed); byHand(); triangle(); m.runUntil(between(6, 40), () -> m.says("NEXT")); g.wires = false; m.runUntil(30, () -> m.says("NEXT")); rest(2); hand(leftEnd - 20, false); g.wires = true; rest(1.5); double at = g.turret(); go(20);
             check("Turret " + seed + ", the plug falls out in Part 2, and goes back in with the turret far left: start over", limp() && Math.abs(g.turret() - at) < 1 && m.says("twice"), screen()); m.stop();
         }
+        if (want(only, "low plug")) for (double low : new double[]{0.12, 0.4, 0.66, 0.84}) {     // the plug falls out while the wire is close to 0 anyway, so there's no big jump
+            robot(seed); m.init(new TurretTune(), 1.2, null); m.start(); rest(0.3); hand(leftEnd, false); double go = leftEnd; while (go > rightEnd && Math.abs(p.hub.analog[0] - low) > 0.06) { go -= 1; hand(go, false); }
+            if (Math.abs(p.hub.analog[0] - low) > 0.06) { m.stop(); continue; } double was = p.hub.analog[0]; g.wires = false; rest(1); boolean says = m.says("The position wire says nothing. Check its plug."); hand(0, false); triangle(); rest(4); boolean still = limp() && m.says("The position wire says nothing"); g.wires = true; rest(1); String after = screen();
+            for (int i = 0; i < 2; i++) { hand(leftEnd, true); hand(rightEnd, true); } hand(leftEnd, true); hand(rightEnd * 0.98, true); hand(between(-0.8, 0.8), false); rest(0.4); cross(); boolean quiet = !m.says("says nothing") && !m.says("twice"); go(300);
+            check("Turret " + seed + f(", low plug, it falls out at %.2f volts: it says so, and then it works", was), says && still && quiet && m.says("GOOD. The turret is tuned") && cableFine(), "says it " + says + ", still " + still + ", quiet after that " + quiet + ". AFTER THE PLUG: " + after + " THEN " + screen()); m.stop();
+        }
+        if (want(only, "more taps")) {      // cross while it turns, then held still, and then a few more while it turns, which is what somebody careful does
+            robot(seed); m.init(new TurretTune(), 1.2, null); m.start(); rest(0.3); triangle(); hand(leftEnd, false); hand(rightEnd, true); hand(leftEnd, true); hand(0, false); rest(0.4); cross(); hand(rightEnd, false); hand(leftEnd, true); hand(rightEnd, true); hand(leftEnd, true); hand(rightEnd * 0.5, true); hand(between(-0.8, 0.8), false); rest(0.4); cross();
+            boolean clean = !m.says("twice"); String said = screen(); go(300); check("Turret " + seed + ", more taps after the first held one: it still starts, and an old message is gone", clean && m.says("GOOD. The turret is tuned"), said + " THEN " + screen()); m.stop();
+        }
+        if (want(only, "old numbers")) {     // it was tuned before, and somebody fixed the aim by hand after that
+            robot(seed); g.setItUp(); Measured.set("Turret.SERVOS_CHECKED", true); Measured.set("Turret.TRIM_DEGREES", -7); m.init(new TurretTune(), 1.2, null); m.start(); rest(0.3); boolean calm = !m.says("IS GONE"); hand(leftEnd, false); hand(rightEnd, true); boolean warns = m.says("THE OLD \"GOOD\" IS GONE") && !Settings.Turret.SERVOS_CHECKED;
+            hand(leftEnd, true); hand(rightEnd, true); hand(leftEnd, true); hand(rightEnd * 0.98, true); hand(between(-0.8, 0.8), false); rest(0.4); cross(); go(300);
+            check("Turret " + seed + ", old numbers: it says that GOOD is gone, and the old aim fix is gone too", calm && warns && m.says("GOOD. The turret is tuned") && !m.says("IS GONE") && m.says("The old aim fix (-7 degrees) is gone") && Settings.Turret.TRIM_DEGREES == 0 && Settings.Turret.SERVOS_CHECKED, "calm " + calm + ", warns " + warns + ". " + screen()); m.stop();
+        }
         if (want(only, "stop it")) for (String how : new String[]{"circle with OPTIONS held", "circle on gamepad 2"}) {
             robot(seed); byHand(); triangle(); m.runUntil(between(0.5, 60), () -> false); m.pad1.start = how.contains("OPTIONS"); rest(0.05); (m.pad1.start ? m.pad1 : m.pad2).b = true; rest(0.25); boolean now = m.says("STOPPED") && Math.abs(p.spinners[1].power) < 0.01; m.pad1.b = m.pad1.start = m.pad2.b = false;
             check("Turret " + seed + ", stop it, " + how, now, screen()); m.stop();
@@ -115,6 +130,7 @@ public class Tune {
     }
 
     public static void main(String[] args) throws Exception { Measured.file = TempFolder.measured(); Broken.rememberSettings();
+        if (args.length > 1 && args[0].equals("trouble")) { trouble(Integer.parseInt(args[1]), ""); System.out.println(passed + " passed, " + failed + " failed"); return; }
         int from = args.length > 0 ? Integer.parseInt(args[0]) : 0, to = args.length > 1 ? Integer.parseInt(args[1]) : 40; String only = args.length > 2 ? args[2] : "";
         double worst60 = 0; int good = 0, all = 0;
         if (only.isEmpty()) for (int seed = from; seed < to; seed++) {
@@ -133,7 +149,7 @@ public class Tune {
             m.pad1.a = true; rest(0.1); m.pad1.a = false; rest(6); check(n + "then TeleOp aims with it and shoots four", p.shot == 4 && p.hits >= 3 && (g.farLeft > 5 || g.farRight < -5) && p.broken.isEmpty() && quiet && !p.spinners[0].isPwmEnabled(),
                 f("%d shot, %d in, turret %.0f to %.0f %s ", p.shot, p.hits, g.farRight, g.farLeft, p.broken) + screen()); m.stop();
         }
-        if (from == 0) for (int seed = from; seed < to; seed++) trouble(seed, only);
+        if (!only.isEmpty()) for (int seed = from; seed < to; seed++) trouble(seed, only);
         System.out.println(f("%d of %d tuned", good, all));
         System.out.println(passed + " passed, " + failed + " failed");
     }

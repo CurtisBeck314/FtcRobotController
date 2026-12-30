@@ -37,6 +37,7 @@ public final class Transfer {
     private double speed;
     private double fastest;
     private boolean encoderWorks;
+    private final ElapsedTime sinceTurned = new ElapsedTime();      // or it's off, and then it doesn't have to turn
 
     // Only for reloading, see startReload()
     private boolean reloading;
@@ -60,6 +61,9 @@ public final class Transfer {
             sinceAmps.reset();
             amps = motor.getAmps();
             if (reloading && isPushingHard()) ballAtTrigger = true;
+            // Turning freely it was never over 3.3 amps on the real robot, and 7 or more with a ball at the trigger. So one look is enough.
+            // Any longer, and the balls behind it can push it right through.
+            if (sinceStart.seconds() > 0.15 && amps > Settings.Transfer.STUCK_AMPS) ballAtTrigger = true;
         }
         if (!running) amps = 0;
         if (amps < Settings.Transfer.STUCK_AMPS) stuckTime.reset();
@@ -95,6 +99,8 @@ public final class Transfer {
         double seconds = sinceLook.seconds();
         sinceLook.reset();
         if (!Double.isNaN(ticks) && seconds > 0.004) speed = (now - ticks) / seconds;
+        if (now != ticks || motor.getPower() == 0) sinceTurned.reset();
+        else if (sinceTurned.seconds() > 0.25) encoderWorks = false;        // its wire fell out, or it's stuck. If it turns again we'll see
         ticks = now;
         if (state == State.OFF || Math.abs(speed) < 200) return;
         encoderWorks = true;

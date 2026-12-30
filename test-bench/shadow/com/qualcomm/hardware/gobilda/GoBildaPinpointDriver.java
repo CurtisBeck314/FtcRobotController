@@ -18,7 +18,7 @@ public class GoBildaPinpointDriver implements HardwareDevice {
     private double readyAt = 0; private double sx, sy, sh, svx, svy, svh; private DeviceStatus status = DeviceStatus.NOT_READY;
     public double scaleError = 0.002, headingDriftPerTurn = Math.toRadians(0.3);
     /** How the pretend robot is really built: forward pod this far left, sideways pod this far forward (inches), and which way each one counts. */
-    public double podLeft = 0, podForward = 0; public boolean forwardBackward = false, sidewaysBackward = false, podsSwapped = false; /** off the floor, or its wheel is jammed */ public boolean forwardStuck = false, sidewaysStuck = false;
+    public double podLeft = 0, podForward = 0; public boolean forwardBackward = false, sidewaysBackward = false, podsSwapped = false; /** off the floor, or its wheel is jammed */ public boolean forwardStuck = false, sidewaysStuck = false; public double forwardSlip = 1;
     private double saidLeft = 0, saidForward = 0, saidScale = 1; private boolean saidForwardReversed = false, saidSidewaysReversed = false;
     public DeviceStatus fault = null; public boolean frozen = false; public int resets = 0;
 
@@ -32,7 +32,7 @@ public class GoBildaPinpointDriver implements HardwareDevice {
         fwd *= 1 + scaleError; left *= 1 - scaleError;
         double seen = dh * (1 + headingDriftPerTurn / (2 * Math.PI)) * saidScale;
         double podF = fwd - podLeft * dh, podS = left + podForward * dh;                 // what each pod rolls
-        if (forwardStuck) podF = 0; if (sidewaysStuck) podS = 0;
+        podF *= forwardSlip; if (forwardStuck) podF = 0; if (sidewaysStuck) podS = 0;
         if (podsSwapped) { double t = podF; podF = podS; podS = t; }
         if (forwardBackward != saidForwardReversed) podF = -podF; if (sidewaysBackward != saidSidewaysReversed) podS = -podS;
         fwd = podF + saidLeft * seen; left = podS - saidForward * seen;                  // what the device works out from that
@@ -50,7 +50,7 @@ public class GoBildaPinpointDriver implements HardwareDevice {
     /** The real one works its speeds out from the pods too, so a dead pod shows no speed. */
     private void speeds() {
         double seen = c.w * (1 + headingDriftPerTurn / (2 * Math.PI)) * saidScale, podF = c.vf * (1 + scaleError) - podLeft * c.w, podS = c.vl * (1 - scaleError) + podForward * c.w;
-        if (forwardStuck) podF = 0; if (sidewaysStuck) podS = 0;
+        podF *= forwardSlip; if (forwardStuck) podF = 0; if (sidewaysStuck) podS = 0;
         if (podsSwapped) { double t = podF; podF = podS; podS = t; }
         if (forwardBackward != saidForwardReversed) podF = -podF; if (sidewaysBackward != saidSidewaysReversed) podS = -podS;
         double fwd = podF + saidLeft * seen, left = podS - saidForward * seen; if (frozen) fwd = left = seen = 0;

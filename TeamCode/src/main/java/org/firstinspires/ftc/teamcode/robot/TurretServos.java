@@ -58,6 +58,7 @@ public final class TurretServos {
     private double firstVolts = Double.NaN;         // the first thing a wire said after its hub was quiet
     private boolean quiet;              // both wires say nothing: their hub doesn't answer, or the plug fell out
     private boolean everyHub = true;    // false while one of the hubs doesn't answer. Its servo keeps doing the last thing it heard
+    private double strongest;                       // the fastest it could still be turning from the last pushes, in degrees per second
     private double guess = Double.NaN, guessRate;   // where the turret should be by now, going by the power. For when the wires can't tell us
     private boolean started;
     private boolean hasMoved;           // since this program started. Before that, a hand may turn it
@@ -176,7 +177,9 @@ public final class TurretServos {
             // If the program ends now, it still turns for as long as the servo is late.
             double late = Settings.Turret.SERVO_LATE_SECONDS;
             MatchMemory.turretDegrees = getDegrees() + getDegreesPerSecond() * late;
-            MatchMemory.turretMayBeOff = 15 + Math.max(Math.abs(getDegreesPerSecond()), Math.abs(speedAt(power))) * late;
+            // The gears may still be coasting from a push that just ended, and the wire can miss that for a moment.
+            strongest = Math.max(Math.abs(speedAt(power)), strongest * Math.max(0, 1 - dt / (2 * late)));
+            MatchMemory.turretMayBeOff = Math.min(80, 15 + Math.max(Math.abs(getDegreesPerSecond()), strongest) * late);
             if (!(Math.abs(getDegrees() - savedDegrees) < SAVE_DEGREES)) saveAngle();
         }
     }
@@ -277,8 +280,7 @@ public final class TurretServos {
         sincePushed.reset();
         // It was off for a while, or the other servo doesn't listen right now and holds this one back.
         if (seconds > 0.5 || !everyHub && pusher.isStuck()) pusher.reset();
-        // Nobody answered before PLAY. So keep it off, or it would start turning as soon as a hand turns it to where we can tell.
-        if (quit.isEmpty() && !hasMoved && !quiet && finder.isGood() && !finder.isSure()) quit("Not sure where the turret points.");
+        quitIfUnsure();
         if (!canTurn()) {
             // Twice in a row without getting anywhere: then the wire sticks, and every try would turn it farther than we know.
             if (pusher.isStuck() && !wasStuck) {
@@ -308,6 +310,17 @@ public final class TurretServos {
             wrongWaySpeed = Math.abs(getDegreesPerSecond());
         }
         else if (clock.seconds() - wrongWaySince > WRONG_WAY_SECONDS) quit("The turret turned the wrong way. Run Turret Tune again.");
+    }
+
+    /** Nobody wants it to turn right now. Call this instead of turnTo(). It holds still. */
+    public void rest() {
+        quitIfUnsure();
+        setPower(0);
+    }
+
+    /** Nobody answered before PLAY. So keep it off, or it would start turning as soon as a hand turns it to where we can tell. */
+    private void quitIfUnsure() {
+        if (quit.isEmpty() && !hasMoved && !quiet && finder.isGood() && !finder.isSure()) quit("Not sure where the turret points.");
     }
 
     private void quit(String why) {

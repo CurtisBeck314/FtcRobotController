@@ -37,6 +37,7 @@ final class BallFeeler {
     private double missing;
     private double most;
     private double feltAt = Double.NaN;
+    private boolean afterBall;      // the last ball was a moment ago, so there's nothing new yet to compare with
 
     /** How fast the wheel is going to be. */
     void setRpm(double rpm) {
@@ -61,21 +62,35 @@ final class BallFeeler {
             saved = 0;
             missing = 0;
             feltAt = Double.NaN;
+            afterBall = false;
             return false;
         }
         if (isFeeling()) {
             missing = usual + climb * (time - usualAt) - lost;
+            boolean more = missing > most + 10;
             most = Math.max(most, missing);
-            if (time - feltAt < LOOK_SECONDS) return false;
+            // It's still losing speed? Then another ball is touching it right now, so wait for all of it.
+            if (time - feltAt < LOOK_SECONDS || (more && time - feltAt < LOOK_SECONDS + 0.15)) return false;
             feltAt = Double.NaN;
             saved = 0;          // what's usual is different now
+            usual = lost;       // until there's enough of the new one
+            usualAt = time;
+            afterBall = true;
         }
         times[saved % times.length] = time;
         losts[saved % times.length] = lost;
         saved++;
         missing = 0;
         double recent = middle(time, 0.15, 0.45);
-        if (Double.isNaN(recent)) return false;
+        if (Double.isNaN(recent)) {
+            if (!afterBall) return false;
+            missing = usual + climb * (time - usualAt) - lost;
+            if (missing < Math.max(LOWEST_LINE, ONE_BALL * part)) return false;
+            feltAt = time;
+            most = missing;
+            return true;
+        }
+        afterBall = false;
         double older = middle(time, 0.65, 0.95);
         if (!Double.isNaN(older)) {
             double now = (recent - older) / 0.5;

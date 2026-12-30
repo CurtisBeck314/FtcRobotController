@@ -29,6 +29,7 @@ public class FilmShots extends OneBall {
     private static final double HOURS = 14;
 
     private boolean again;          // this round already went wrong once
+    private int shown;              // the round on the screen. After a round it stays there until the next one starts
 
     public FilmShots() {
         super("Film Shots", true);
@@ -52,8 +53,15 @@ public class FilmShots extends OneBall {
     }
 
     @Override
+    public void start() {
+        if (round == 0) SmallFile.delete(FILE);         // somebody pressed triangle, so really start over
+        super.start();
+    }
+
+    @Override
     protected void planRound() {
-        rpm = SPEEDS[Math.min(round, SPEEDS.length - 1)];
+        shown = Math.min(round, SPEEDS.length - 1);
+        rpm = SPEEDS[shown];
     }
 
     @Override
@@ -84,11 +92,13 @@ public class FilmShots extends OneBall {
 
     @Override
     protected String whyDone(int perfect) {
+        // The film is only good together with the log
+        for (String warning : robot.getWarnings()) if (warning.startsWith("Not saving the log")) return "THE ROBOT CAN'T SAVE ITS LOG, so this film is no use. Tell Claude.";
         return round >= SPEEDS.length ? "All " + SPEEDS.length + " rounds are done." : null;
     }
 
     @Override
     protected void showProgress() {
-        telemetry.addData("Round", "%d of %d, %.0f RPM, %s", Math.min(round + 1, SPEEDS.length), SPEEDS.length, rpm, isBurst() ? "all at once" : "one by one");
+        telemetry.addData("Round", "%d of %d, %.0f RPM, %s", shown + 1, SPEEDS.length, rpm, shown + 1 >= FIRST_BURST ? "all at once" : "one by one");
     }
 }

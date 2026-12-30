@@ -33,6 +33,7 @@ public class MeasuredNumbers extends OpMode {
         }
         telemetry.addLine(Measured.count() == 0 ? "No measured numbers. Everything comes from Settings.java."
                 : "Hold X and Y for 2 seconds to forget all of these:");
+        if (Measured.count() > 0) telemetry.addLine("(That erases Turret Tune too, and then the robot has to be switched off and on. Only one number wrong? Just do that check again.)");
         for (String line : Measured.list()) telemetry.addLine(line);
         if (Measured.count() > 0) telemetry.addLine("To keep them, type them into Settings.java. The Aim ones go in aim/AimSettings.java.");
         if (!Measured.getProblem().isEmpty()) telemetry.addLine("! " + Measured.getProblem());

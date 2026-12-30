@@ -54,7 +54,8 @@ public class DriveCheck extends OpMode {
 
     @Override
     public void init_loop() {
-        telemetry.addLine("THE ROBOT WILL DRIVE. On the floor, 5 feet clear in front and on its left. Press PLAY, then hold A.");
+        telemetry.addLine("THE ROBOT WILL DRIVE. On the floor, 5 feet clear in front and on its left. Press PLAY, then hold A."
+                + (Settings.Position.CHECKED ? "" : "\nThis one also works before 5 Position Check."));
         robot.initTask(gamepad1, telemetry);
     }
 
@@ -63,8 +64,9 @@ public class DriveCheck extends OpMode {
         robot.look();
         boolean moving = step != Step.REST;
         boolean a = gamepad1.a && !gamepad1.start;                 // START + A is for connecting a gamepad
-        if (a && moving && !robot.now.poseGood) {
-            stopEarly("Stopped. " + robot.position.getStatus() + " Is the robot on the floor?");
+        // Not poseGood, because a pod that counts backward does no harm here. It notices that by itself.
+        if (a && moving && !robot.position.isWorking()) {
+            stopEarly("Stopped. The Pinpoint says " + robot.position.getPinpointStatus() + "\nX is the forward pod's wire, Y is the other pod's. Is the robot on the floor?");
         }
         if (!a || way == 3) {
             if (moving && way < 3) letGo = true;
@@ -100,6 +102,9 @@ public class DriveCheck extends OpMode {
                     stopEarly("The position went the wrong way. Did the robot really go " + (way == 0 ? "FORWARD" : way == 1 ? "LEFT" : "AROUND TO THE LEFT")
                             + "? If it didn't, a wheel's name or REVERSED line in Settings is wrong. Run 1 Motor Check. If it did, do "
                             + (way == 2 ? "part 3" : "parts 1 and 2") + " of 5 Position Check.");
+                } else if (way < 2 && robot.now.motion.speed() > 8 && Math.abs(speed()) < 2) {
+                    stopEarly("The position went " + (way == 0 ? "sideways" : "forward or back") + ". Did the robot really go " + Way.values()[way]
+                            + "? If it didn't, two wheel motors are plugged into each other's sockets. Run 1 Motor Check. If it did, the two pod wires are swapped on the Pinpoint.");
                 } else if (power > 0.5) {
                     stopEarly("It didn't move at half power. Are the pods touching the floor? Do the wheels turn the right way?");
                 }
@@ -192,7 +197,7 @@ public class DriveCheck extends OpMode {
     private void show() {
         if (way < 3) telemetry.addLine("HOLD A. Let go to stop.   " + Way.values()[way] + "  " + step);
         if (letGo) telemetry.addLine("If it moved, PUT IT BACK where it started before you hold A again.");
-        if (!robot.now.poseGood) telemetry.addLine("The position isn't working: " + robot.position.getStatus());
+        if (!robot.position.isWorking()) telemetry.addLine("The position isn't working. The Pinpoint says " + robot.position.getPinpointStatus());
         if (!result.isEmpty()) telemetry.addLine(result);
         telemetry.addData("Speed", "%.0f in/s forward and sideways, %.1f rad/s turning", robot.now.motion.speed(), robot.now.motion.turn);
         robot.showWarnings(telemetry);

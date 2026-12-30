@@ -257,6 +257,11 @@ public final class Position {
         return status;
     }
 
+    /** Only what the Pinpoint says about itself. */
+    public String getPinpointStatus() {
+        return frozen ? "that its numbers aren't moving." : status;
+    }
+
     /** How many times it lost its place in the middle of a program. More than 0 means a loose wire. */
     public int getJumps() {
         return jumps;

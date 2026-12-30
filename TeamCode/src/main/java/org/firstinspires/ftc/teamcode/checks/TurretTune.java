@@ -111,6 +111,8 @@ public class TurretTune extends OpMode {
     private int going;                                          // 1 if the volts climb, -1 if not
     private boolean cameBack;                                   // it turned around since somebody held it still at the front
     private boolean forgotten;                                  // TeleOp leaves the turret alone until this program says GOOD again
+    private boolean hadGood;                                    // it said GOOD before, and that's gone now. The turret isn't tied any more!
+    private double oldTrim;                                     // how many degrees somebody fixed the aim by hand, with the old front
     private int leftIsUp;                                       // 1 if the volts climb when the turret turns left. 0: we don't know
     private int toldLeft;                                       // the same, but from a person with D-pad left. That one wins
 
@@ -149,7 +151,7 @@ public class TurretTune extends OpMode {
 
     /** Follows one position wire. 0 to 3.3 volts is one turn of the servo, and then it starts over. So we count the turns. */
     private static final class Wire {
-        double volts = Double.NaN, turns, low = 9, high = -9, badFor, least = 9, most = -9, silentFor, zeroFor;
+        double volts = Double.NaN, turns, low = 9, high = -9, badFor, least = 9, most = -9, silentFor, zeroFor, beforeZero;
         int jumps;
 
         void look(double v, double dt, boolean pushing) {
@@ -165,8 +167,11 @@ public class TurretTune extends OpMode {
             }
             badFor = 0;
             // It said nothing for a while, and now it says something else: the plug was out, and a hand may have turned the turret since.
-            if (zeroFor > 0.15 && Math.abs(turned) > 0.03) jumps++;
+            // (A good wire says 0 too, right where 3.3 turns into 0. Then it was close to that before, and it still is.)
+            boolean reallyZero = beforeZero < 0.15 || beforeZero > 3.15;
+            if (zeroFor > 0.15 && Math.abs(turned) > (reallyZero ? 0.2 : 0.03)) jumps++;
             zeroFor = v < 0.006 ? zeroFor + dt : 0;
+            if (v >= 0.006) beforeZero = v;
             if (Math.abs(change) > 1.65) turns += change < 0 ? 1 : -1;
             volts = v;
             low = Math.min(low, v);
@@ -468,6 +473,7 @@ public class TurretTune extends OpMode {
         if (high - low > 100) {
             if (!forgotten) {                                   // the old numbers don't count any more. The gear may be on differently now
                 forgotten = true;
+                hadGood = Settings.Turret.SERVOS_CHECKED;
                 Measured.put("Turret.SERVOS_CHECKED", 0);
                 Measured.save();
             }
@@ -478,6 +484,7 @@ public class TurretTune extends OpMode {
                 lastSide = -1;
                 lowVisits++;
             }
+            if (step == Step.HAND && highVisits >= 2 && lowVisits >= 2) result = "";       // "Start over", and they did
         }
         if (gamepad1.aWasPressed() && !gamepad1.start) {
             boolean still = Math.abs(rate) < 8;
@@ -487,7 +494,8 @@ public class TurretTune extends OpMode {
                 front = w.mark();
                 note = "STRAIGHT, held still";
             } else {
-                passes.add(new double[]{w.turns, w.volts, Math.signum(rate)});
+                // Up or down on the wire, because rate changes its sign once we know which way is left.
+                passes.add(new double[]{w.turns, w.volts, Math.signum(rate) * (leftIsUp == 0 ? 1 : leftIsUp)});
                 note = "straight while moving";
             }
             gamepad1.rumble(100);
@@ -503,10 +511,7 @@ public class TurretTune extends OpMode {
         if (gamepad1.yWasPressed()) {
             String missing = whatIsMissing();
             if (missing.isEmpty()) startCountDown();
-            else {
-                result = missing;
-                telemetry.speak(missing);
-            }
+            else telemetry.speak(missing);         // the screen says it after NEXT
         }
     }
 
@@ -520,8 +525,8 @@ public class TurretTune extends OpMode {
 
     /** Blank when Part 2 can start. */
     private String whatIsMissing() {
-        if (highVisits < 2 || lowVisits < 2) return "Turn it from one end to the other and back, twice.";
         if (wire().zeroFor > 0.5) return "The position wire says nothing. Check its plug.";
+        if (highVisits < 2 || lowVisits < 2) return "Turn it from one end to the other and back, twice.";
         if (front == null) return "Point it exactly straight, hold it still, and press cross.";
         if (Double.isNaN(passesSay())) return "Turn it past straight both ways, and press cross each time it points straight.";
         if (Math.abs(passesSay()) > 15) return "You pressed cross at two different places. Point it exactly straight, hold it still, and press cross. If this stays, press STOP and start again.";
@@ -839,6 +844,8 @@ public class TurretTune extends OpMode {
         Measured.put("Turret.WIRE_LOW", w.low);
         Measured.put("Turret.WIRE_HIGH", w.high);
         Measured.put("Turret.WIRE_FRONT", front[1]);
+        if (Settings.Turret.TRIM_DEGREES != 0) oldTrim = Settings.Turret.TRIM_DEGREES;
+        Measured.put("Turret.TRIM_DEGREES", 0);                 // that one was for the old front
         Measured.put("Turret.WIRE_CLIMBS_LEFT", leftIsUp > 0 ? 1 : 0);
         Measured.put("Turret.SERVO_RIGHT_END", rightLimit);
         Measured.put("Turret.SERVO_LEFT_END", leftLimit);
@@ -1024,7 +1031,9 @@ public class TurretTune extends OpMode {
         awake = true;
         result = String.format(Locale.US, "%s 60 degrees took %.2f s. The worst move went %.1f past, ended %.1f off, and took %.2f s.",
                 good ? "GOOD. The turret is tuned and saved." : "NOT GOOD ENOUGH YET. Send Claude this screen.", seconds60, worstPast, worstOff, worstSeconds);
-        note = "RESULT " + result;
+        if (good) hadGood = false;
+        if (oldTrim != 0) result += String.format(Locale.US, "\nThe old aim fix (%.0f degrees) is gone, because it was for the old front. Check the aim in 8 Shot Tuner.", oldTrim);
+        note = "RESULT " + result.replace('\n', ' ');
         telemetry.speak(good ? "Done. The turret is good." : "Done, but it is not good enough yet.");
         goTo(Step.DONE);
     }
@@ -1054,6 +1063,7 @@ public class TurretTune extends OpMode {
         } else {
             String missing = whatIsMissing();
             if (!result.isEmpty()) telemetry.addLine(result);
+            if (hadGood) telemetry.addLine("THE OLD \"GOOD\" IS GONE. Go on until it says GOOD again, or tie the turret to the front before you run anything else.");
             if (step == Step.DONE) {
                 double jump = jumpFromFront();
                 if (Math.abs(jump) < 15) telemetry.addLine(String.format(Locale.US, "TIP: the position wire jumps from 3.3 to 0 volts only %.0f degrees from straight ahead. It works, but it's calmer if you lift the servo's gear off, turn it a quarter turn, and do all of this again.", Math.abs(jump)));

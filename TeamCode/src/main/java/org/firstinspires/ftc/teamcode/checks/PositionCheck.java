@@ -52,6 +52,7 @@ public class PositionCheck extends OpMode {
     private double mostX, leastX, mostY, leastY;
     private boolean forwardGood;
     private boolean leftGood;
+    private double drove;                   // which way the sticks sent it. Less than 0 is the wrong way for this part
 
     @Override
     public void init() {
@@ -95,6 +96,8 @@ public class PositionCheck extends OpMode {
             spinPart(pose);
         } else {
             if (part == Part.DRIFT) drift.add(robot.now.time, new Pose(pose.x, pose.y, totalHeading));
+            if (part == Part.FORWARD) drove += Sticks.forward(gamepad1) * robot.getDt();
+            if (part == Part.LEFT) drove += Sticks.left(gamepad1) * robot.getDt();
             if (a) finish(pose);
         }
 
@@ -116,6 +119,7 @@ public class PositionCheck extends OpMode {
         start = pose;
         headingAtStart = totalHeading;
         sinceStart.reset();
+        drove = 0;
         spin = new OdometryCheck.Spin();
         mostX = leastX = pose.x;
         mostY = leastY = pose.y;
@@ -148,6 +152,21 @@ public class PositionCheck extends OpMode {
     }
 
     private void checkPod(String way, double right, double wrong, String setting, boolean reversedNow) {
+        String no = "";
+        if (!position.isWorking()) {
+            no = "The Pinpoint says " + position.getPinpointStatus() + "\nX is the forward pod's wire, Y is the other pod's. Push it in.";
+        } else if (drove < -0.1) {      // or the good pod would get flipped, and every program would drive the wrong way
+            no = part == Part.FORWARD ? "You drove it BACKWARD. Its front is the intake." : "You drove it to its RIGHT. Its left is on your left when you stand behind it.";
+        } else if (right >= 6 && (right < 18 || right > 30)) {
+            no = String.format(java.util.Locale.US, "It saw %.1f inches, and it should be about 24. Did it really go 24? Then that pod slips, or FOUR_BAR_PODS is wrong.", right);
+        }
+        if (!no.isEmpty()) {
+            if (part == Part.FORWARD) forwardGood = false;
+            else leftGood = false;
+            Measured.set("Position.CHECKED", false);
+            result = "NOT GOOD. " + no + " Then do this part again.";
+            return;
+        }
         boolean good = right >= 6;
         if (part == Part.FORWARD) forwardGood = good;
         else leftGood = good;
@@ -157,7 +176,8 @@ public class PositionCheck extends OpMode {
         if (forwardGood && leftGood) Measured.set("Position.CHECKED", true);
         else if (!good) Measured.set("Position.CHECKED", false);
         if (Math.abs(right) < 6 && Math.abs(wrong) > 6) {
-            result = "The other pod moved. The two pod wires are swapped on the Pinpoint. Swap them and start over.";
+            result = "The other pod moved. Did the robot go the way you pushed? Then the two pod wires are swapped on the Pinpoint. Swap them and start over. "
+                    + "If it went sideways instead, two wheel motors are swapped. Run 1 Motor Check.";
         } else if (Math.abs(right) < 6) {
             result = String.format(java.util.Locale.US, "It only saw %.1f inches. Is the pod touching the floor? Is its wire in?", right);
         } else if (right < 0) {
@@ -230,7 +250,7 @@ public class PositionCheck extends OpMode {
         }
         double scale = OdometryCheck.headingScale(headingAtStart, totalHeading, wholeTurns);
         double off = Math.toDegrees(turned - wholeTurns * 2 * Math.PI);
-        if (Math.abs(scale - 1) > 0.02) {
+        if (Math.abs(scale - 1) > 0.01) {       // the factory already sets it closer than that
             result = String.format(java.util.Locale.US, "Off by %.0f degrees. That's too much to be right. Was the robot flat on the wall both times?", off);
             return;
         }
@@ -246,10 +266,10 @@ public class PositionCheck extends OpMode {
         String what = "";
         switch (part) {
             case FORWARD:
-                what = running ? "Move it straight FORWARD about 2 feet, then press A." : "Press A, then move the robot straight forward.";
+                what = running ? "Move it straight FORWARD exactly 24 inches, then press A." : "Press A, then move the robot straight forward 24 inches.";
                 break;
             case LEFT:
-                what = running ? "Move it straight LEFT about 2 feet, then press A." : "Press A, then move the robot straight left.";
+                what = running ? "Move it straight to ITS OWN LEFT exactly 24 inches (your left when you stand behind it), then press A." : "Press A, then move the robot straight to its own left 24 inches.";
                 break;
             case SPIN:
                 what = running ? "Keep holding A." : "THE ROBOT WILL SPIN. Hold A until it stops.";
